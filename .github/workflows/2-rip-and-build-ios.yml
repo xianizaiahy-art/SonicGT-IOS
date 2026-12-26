@@ -75,8 +75,10 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-      - name: Extract Prebuilt Unity 2019.4.4f1 + iOS Engine
+      - name: Extract Prebuilt Unity 2019.4.4f1 + iOS Engine & Libraries
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgconf-2-4 libglu1-mesa libgtk-3-0 libnss3 libasound2t64 || sudo apt-get install -y -qq libgconf-2-4 libglu1-mesa libgtk-3-0 libnss3 libasound2
           docker create --name unity_tmp unityci/editor:ubuntu-2019.4.4f1-ios-1
           docker cp unity_tmp:/opt/unity ./unity_editor
           docker rm unity_tmp
