@@ -75,15 +75,14 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-      - name: Extract Unity 2019.4.4f1 + iOS Engine & Helper Libraries
+      - name: Extract Unity 2019.4.4f1 + Only 4 Missing Helper Libs
         run: |
           mkdir -p legacy_libs
           docker create --name unity_tmp unityci/editor:ubuntu-2019.4.4f1-ios-1
           docker cp unity_tmp:/opt/unity ./unity_editor
-          docker cp unity_tmp:/usr/lib/x86_64-linux-gnu ./legacy_libs/gnu
-          docker cp unity_tmp:/lib/x86_64-linux-gnu ./legacy_libs/lib
+          docker run --rm --entrypoint bash -v "$PWD/legacy_libs:/out" unityci/editor:ubuntu-2019.4.4f1-ios-1 \
+            -c "cp -a /usr/lib/x86_64-linux-gnu/libgconf* /usr/lib/x86_64-linux-gnu/libORBit* /usr/lib/x86_64-linux-gnu/libdbus-glib* /lib/x86_64-linux-gnu/libpcre.so.3* /out/ 2>/dev/null || true"
           docker rm unity_tmp
-          rm -f legacy_libs/*/libc.so* legacy_libs/*/libc-* legacy_libs/*/ld-linux* legacy_libs/*/libm.so* legacy_libs/*/libm-* legacy_libs/*/libpthread* legacy_libs/*/libdl* legacy_libs/*/librt*
           chmod +x ./unity_editor/Editor/Unity
 
       - name: Activate Personal Unity License
@@ -98,7 +97,7 @@ jobs:
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
-          LD_LIBRARY_PATH="$PWD/legacy_libs/gnu:$PWD/legacy_libs/lib:$LD_LIBRARY_PATH" \
+          LD_LIBRARY_PATH="$PWD/legacy_libs:$LD_LIBRARY_PATH" \
           xvfb-run --auto-servernum "$PWD/unity_editor/Editor/Unity" -batchmode -nographics -quit \
             -projectPath "$PWD/${PROJ_DIR}" \
             -buildTarget iOS \
@@ -146,3 +145,4 @@ jobs:
         with:
           name: ${{ env.APP_NAME }}-iOS-IPA
           path: xcode_build/${{ env.APP_NAME }}-iOS.ipa
+
