@@ -16,27 +16,34 @@ jobs:
         with:
           path: overlay
 
-      - name: Cache Sonic GT Zip
+      - name: Restore Sonic GT Zip Cache
         id: cache-game
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: pc_game/sonicgt.zip
           key: sonicgt-zip-${{ secrets.GAME_FILE_ID }}
 
-      - name: Download & Extract Sonic GT
+      - name: Download & Save Sonic GT Zip Cache
+        if: steps.cache-game.outputs.cache-hit != 'true'
         run: |
-          mkdir -p pc_game/extracted
-          if [ ! -f pc_game/sonicgt.zip ]; then
-            pip install -q gdown
-            gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
-          fi
-          unzip -q pc_game/sonicgt.zip -d pc_game/extracted
+          pip install -q gdown
+          mkdir -p pc_game
+          gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
 
-      - name: Run AssetRipper CLI in Cloud
+      - name: Save Zip Cache Immediately (Protects Google Drive Quota)
+        if: steps.cache-game.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: pc_game/sonicgt.zip
+          key: sonicgt-zip-${{ secrets.GAME_FILE_ID }}
+
+      - name: Extract Sonic GT & Run AssetRipper
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p assetripper unity_proj
+          mkdir -p pc_game/extracted assetripper unity_proj
+          unzip -q pc_game/sonicgt.zip -d pc_game/extracted
+
           gh release download -R AssetRipper/AssetRipper -p "*linux*x64*" -D assetripper
           cd assetripper
           for f in *.tar.xz; do [ -e "$f" ] && tar -xJf "$f"; done
@@ -52,18 +59,19 @@ jobs:
           sleep 6
 
           GAME_DIR=$(find "$PWD/pc_game/extracted" -maxdepth 3 -name "*_Data" -printf "%h\n" | head -n 1)
-          echo "Ripping game folder: $GAME_DIR"
-
           HOST="http://127.0.0.1:50123"
           curl -f -L --data-urlencode "Path=$GAME_DIR" "${HOST}/LoadFolder"
           curl -f -L --data-urlencode "Path=$PWD/unity_proj" "${HOST}/Export/UnityProject"
           kill $RIPPER_PID || true
 
-      - name: Inject iOS Scripts & Clean PC Plugins
+      - name: Inject iOS Scripts, Init Git & Clean PC Plugins
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
           echo "Found Unity project at: $PROJ_DIR"
+
+          # Initialize a dummy git repo so game-ci/unity-builder's git check succeeds
+          git -C "$PROJ_DIR" init -q
 
           mkdir -p "$PROJ_DIR/Assets/Scripts" "$PROJ_DIR/Assets/Editor"
           cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
@@ -71,6 +79,12 @@ jobs:
 
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
+
+          # Auto-detect exact Unity version from ProjectVersion.txt if available
+          if [ -f "$PROJ_DIR/ProjectSettings/ProjectVersion.txt" ]; then
+            DETECTED_VER=$(grep "m_EditorVersion:" "$PROJ_DIR/ProjectSettings/ProjectVersion.txt" | awk '{print $2}' | tr -d '\r')
+            echo "Detected Unity version: $DETECTED_VER"
+          fi
 
       - name: Export iOS Xcode Project via Unity
         uses: game-ci/unity-builder@v4
