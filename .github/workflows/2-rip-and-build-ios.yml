@@ -5,7 +5,6 @@ on:
 
 env:
   APP_NAME: "SonicGT"
-  UNITY_VERSION: "2019.4.4f1"
 
 jobs:
   rip-and-export-xcode:
@@ -64,7 +63,7 @@ jobs:
           curl -f -L --data-urlencode "Path=$PWD/unity_proj" "${HOST}/Export/UnityProject"
           kill $RIPPER_PID || true
 
-      - name: Inject iOS Scripts, Init Git & Clean PC Plugins
+      - name: Inject iOS Scripts & Clean PC Plugins
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
@@ -76,43 +75,27 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-          git -C "$PROJ_DIR" init -q
-          git -C "$PROJ_DIR" config user.email "ci@local"
-          git -C "$PROJ_DIR" config user.name "CI"
-          git -C "$PROJ_DIR" add .
-          git -C "$PROJ_DIR" commit -q -m "Init"
-
-      - name: Activate Personal Unity License
-        uses: RageAgainstThePixel/activate-unity-license@v3
+      - name: Install Unity 2019.4.4f1 + iOS Support & Activate License
+        uses: RageAgainstThePixel/setup-unity@v3
         with:
+          unity-version: '2019.4.4f1'
+          build-targets: 'iOS'
           license-type: 'personal'
           username: ${{ secrets.UNITY_EMAIL }}
           password: ${{ secrets.UNITY_PASSWORD }}
 
-      - name: Read Generated Unity License
-        id: read-lic
-        run: |
-          ULF_FILE=$(find "$HOME" -name "*.ulf" | head -n 1)
-          ULF_DATA=$(cat "$ULF_FILE")
-          echo "::add-mask::$ULF_DATA"
-          {
-            echo "ULF<<EOF"
-            echo "$ULF_DATA"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Export iOS Xcode Project via Unity
-        uses: game-ci/unity-builder@v4
-        env:
-          UNITY_LICENSE: ${{ steps.read-lic.outputs.ULF }}
-        with:
-          projectPath: ${{ env.PROJ_DIR }}
-          targetPlatform: iOS
-          unityVersion: ${{ env.UNITY_VERSION }}
-          customImage: unityci/editor:ubuntu-2019.4.4f1-ios-1
-          versioning: None
-          buildsPath: build_ios
-          buildName: ${{ env.APP_NAME }}
+        run: |
+          mkdir -p "$PWD/build_ios/iOS/SonicGT"
+          sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
+
+          xvfb-run --auto-servernum "$UNITY_EDITOR_PATH" -batchmode -nographics -quit \
+            -projectPath "$PWD/${PROJ_DIR}" \
+            -buildTarget iOS \
+            -executeMethod iOSBuildPostProcessor.BuildiOS \
+            -logFile -
+
+          test -f "$PWD/build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
