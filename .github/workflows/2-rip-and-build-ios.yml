@@ -75,29 +75,23 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-          # Normalize ProjectVersion.txt so unity-setup reads it cleanly
-          printf "m_EditorVersion: 2019.4.4f1\n" > "$PROJ_DIR/ProjectSettings/ProjectVersion.txt"
-
-      - name: Setup Unity 2019.4.4f1 + iOS Module
-        uses: RageAgainstThePixel/unity-setup@v3
-        with:
-          version-file: ${{ env.PROJ_DIR }}/ProjectSettings/ProjectVersion.txt
-          build-targets: 'iOS'
-          allow-security-alert: true
-
-      - name: Activate Personal Unity License
+      - name: Activate Personal Unity License (Installs Unity Hub)
         uses: RageAgainstThePixel/activate-unity-license@v3
         with:
           license: 'personal'
           username: ${{ secrets.UNITY_EMAIL }}
           password: ${{ secrets.UNITY_PASSWORD }}
 
-      - name: Export iOS Xcode Project via Unity
+      - name: Install Unity 2019.4.4f1 + iOS Module & Export Xcode Project
         run: |
-          mkdir -p "$PWD/build_ios/iOS/SonicGT"
+          mkdir -p "$HOME/Unity/Hub/Editor" "$PWD/build_ios/iOS/SonicGT"
+          xvfb-run --auto-servernum unityhub --headless install-path -s "$HOME/Unity/Hub/Editor"
+          xvfb-run --auto-servernum unityhub --headless install --version 2019.4.4f1 --changeset 1f1dac67805b --module ios --childModules
+
+          UNITY_BIN="$HOME/Unity/Hub/Editor/2019.4.4f1/Editor/Unity"
           sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
-          xvfb-run --auto-servernum "$UNITY_EDITOR_PATH" -batchmode -nographics -quit \
+          xvfb-run --auto-servernum "$UNITY_BIN" -batchmode -nographics -quit \
             -projectPath "$PWD/${PROJ_DIR}" \
             -buildTarget iOS \
             -executeMethod iOSBuildPostProcessor.BuildiOS \
