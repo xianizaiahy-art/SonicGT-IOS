@@ -75,23 +75,36 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-      - name: Activate Personal Unity License (Installs Unity Hub)
+      - name: Download & Install Unity 2019.4.4f1 + iOS Support
+        run: |
+          mkdir -p unity_editor
+          curl -f -L -o Unity.tar.xz "https://unity3d.com"
+          tar -xJf Unity.tar.xz -C unity_editor
+          rm -f Unity.tar.xz
+
+          curl -f -L -o iOS.pkg "https://unity3d.com"
+          sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full cpio
+          mkdir -p ios_pkg/extracted
+          7z x iOS.pkg -oios_pkg
+          cd ios_pkg/extracted && zcat ../Payload~ | cpio -idmv --quiet
+          cd ../..
+          mkdir -p unity_editor/Editor/Data/PlaybackEngines/iOSSupport
+          cp -R ios_pkg/extracted/* unity_editor/Editor/Data/PlaybackEngines/iOSSupport/
+          rm -rf iOS.pkg ios_pkg
+
+      - name: Activate Personal Unity License
         uses: RageAgainstThePixel/activate-unity-license@v3
         with:
           license: 'personal'
           username: ${{ secrets.UNITY_EMAIL }}
           password: ${{ secrets.UNITY_PASSWORD }}
 
-      - name: Install Unity 2019.4.4f1 + iOS Module & Export Xcode Project
+      - name: Export iOS Xcode Project via Unity
         run: |
-          mkdir -p "$HOME/Unity/Hub/Editor" "$PWD/build_ios/iOS/SonicGT"
-          xvfb-run --auto-servernum unityhub --headless install-path -s "$HOME/Unity/Hub/Editor"
-          xvfb-run --auto-servernum unityhub --headless install --version 2019.4.4f1 --changeset 1f1dac67805b --module ios --childModules
-
-          UNITY_BIN="$HOME/Unity/Hub/Editor/2019.4.4f1/Editor/Unity"
+          mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
-          xvfb-run --auto-servernum "$UNITY_BIN" -batchmode -nographics -quit \
+          xvfb-run --auto-servernum "$PWD/unity_editor/Editor/Unity" -batchmode -nographics -quit \
             -projectPath "$PWD/${PROJ_DIR}" \
             -buildTarget iOS \
             -executeMethod iOSBuildPostProcessor.BuildiOS \
