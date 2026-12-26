@@ -27,11 +27,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download -R AssetRipper/AssetRipper -p "*linux_x64.zip" -O assetripper.zip
-          unzip -q assetripper.zip -d assetripper
-          chmod +x assetripper/AssetRipper*
-          mkdir -p unity_proj
-          ./assetripper/AssetRipper* pc_game/extracted -o unity_proj --headless || true
+          mkdir -p assetripper unity_proj
+          gh release download -R AssetRipper/AssetRipper -p "*linux*x64*" -D assetripper
+          cd assetripper
+          for f in *.tar.gz *.tgz; do [ -e "$f" ] && tar -xzf "$f"; done
+          for f in *.zip; do [ -e "$f" ] && unzip -q "$f"; done
+          cd ..
+          RIPPER_BIN=$(find assetripper -type f -name "AssetRipper*" ! -name "*.dll" ! -name "*.json" ! -name "*.tar.gz" ! -name "*.zip" | head -n 1)
+          chmod +x "$RIPPER_BIN"
+          "$RIPPER_BIN" pc_game/extracted -o unity_proj --headless || true
 
       - name: Inject iOS Scripts & Clean PC Plugins
         run: |
