@@ -75,23 +75,31 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-      - name: Export iOS Xcode Project via Unity
+      - name: Export iOS Xcode Project via Unity (Live Logs)
+        timeout-minutes: 25
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
           mkdir -p build_ios/iOS/SonicGT
+          touch unity_build.log
+          tail -F unity_build.log &
+          TAIL_PID=$!
+
           docker run --rm \
             -v "$PWD:/work" \
             -w /work \
             unityci/editor:ubuntu-2019.4.4f1-ios-1 \
-            xvfb-run --auto-servernum unity-editor -batchmode -quit \
+            xvfb-run --auto-servernum unity-editor -batchmode -nographics -quit \
               -username "$UNITY_EMAIL" \
               -password "$UNITY_PASSWORD" \
               -projectPath "/work/${PROJ_DIR}" \
               -buildTarget iOS \
               -executeMethod iOSBuildPostProcessor.BuildiOS \
-              -logFile -
+              -logFile /work/unity_build.log || true
+
+          sleep 2
+          kill $TAIL_PID || true
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
