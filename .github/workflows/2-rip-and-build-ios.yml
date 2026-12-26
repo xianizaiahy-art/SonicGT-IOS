@@ -82,28 +82,30 @@ jobs:
           username: ${{ secrets.UNITY_EMAIL }}
           password: ${{ secrets.UNITY_PASSWORD }}
 
-      - name: Export iOS Xcode Project via Unity (Live Logs)
+      - name: Export iOS Xcode Project via Unity
         timeout-minutes: 25
         run: |
-          mkdir -p build_ios/iOS/SonicGT
-          touch unity_build.log
-          tail -F unity_build.log &
-          TAIL_PID=$!
+          mkdir -p build_ios/iOS/SonicGT unity_lic_files
+          find "$HOME" -name "*.ulf" -exec cp {} unity_lic_files/ \; 2>/dev/null || true
+          ls -la unity_lic_files
 
           docker run --rm \
             -v "$PWD:/work" \
-            -v "$HOME/.local/share/unity3d/Unity:/root/.local/share/unity3d/Unity" \
+            -v "$PWD/unity_lic_files:/root/.local/share/unity3d/Unity" \
             -w /work \
             unityci/editor:ubuntu-2019.4.4f1-ios-1 \
             xvfb-run --auto-servernum unity-editor -batchmode -nographics -quit \
               -projectPath "/work/${PROJ_DIR}" \
               -buildTarget iOS \
               -executeMethod iOSBuildPostProcessor.BuildiOS \
-              -logFile /work/unity_build.log || true
+              -logFile -
 
-          sleep 2
-          kill $TAIL_PID || true
           test -f "build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
+
+      - name: Print Unity Log on Failure
+        if: failure()
+        run: |
+          find "$HOME" -name "Editor.log" -exec tail -n 80 {} \; 2>/dev/null || true
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
