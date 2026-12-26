@@ -25,7 +25,8 @@ jobs:
 
       - name: Run AssetRipper CLI in Cloud
         run: |
-          curl -L -o assetripper.zip "https://github.com"
+          RIPPER_URL=$(curl -s https://github.com | grep -oE 'https://[^"]+AssetRipper_linux_x64\.zip' | head -n 1)
+          curl -L -o assetripper.zip "$RIPPER_URL"
           unzip -q assetripper.zip -d assetripper
           chmod +x assetripper/AssetRipper*
           mkdir -p unity_proj
@@ -46,7 +47,8 @@ jobs:
       - name: Export iOS Xcode Project via Unity
         uses: game-ci/unity-builder@v4
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           projectPath: ${{ env.PROJ_DIR }}
           targetPlatform: iOS
