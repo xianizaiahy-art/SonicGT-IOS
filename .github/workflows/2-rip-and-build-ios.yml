@@ -1,4 +1,4 @@
-name: 2 - Rip & Build Sonic GT iOS IPA
+name: 2 - Rip & Build Sonic GT iOS IPA (All-in-One macOS)
 
 on:
   workflow_dispatch:
@@ -7,8 +7,8 @@ env:
   APP_NAME: "SonicGT"
 
 jobs:
-  rip-and-export-xcode:
-    runs-on: ubuntu-latest
+  build-sonicgt-ipa:
+    runs-on: macos-15
     steps:
       - name: Checkout Overlay Scripts
         uses: actions/checkout@v4
@@ -25,7 +25,7 @@ jobs:
       - name: Download & Save Sonic GT Zip Cache
         if: steps.cache-game.outputs.cache-hit != 'true'
         run: |
-          pip install -q gdown
+          pip3 install -q gdown
           mkdir -p pc_game
           gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
 
@@ -36,47 +36,45 @@ jobs:
           path: pc_game/sonicgt.zip
           key: sonicgt-zip-${{ secrets.GAME_FILE_ID }}
 
-      - name: Extract Sonic GT & Run AssetRipper
+      - name: Extract Sonic GT & Run AssetRipper (macOS ARM64)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p pc_game/extracted assetripper unity_proj
           unzip -q pc_game/sonicgt.zip -d pc_game/extracted
 
-          gh release download -R AssetRipper/AssetRipper -p "*linux*x64*" -D assetripper
+          gh release download -R AssetRipper/AssetRipper -p "*mac*arm64*" -D assetripper
           cd assetripper
-          for f in *.tar.xz; do [ -e "$f" ] && tar -xJf "$f"; done
-          for f in *.tar.gz *.tgz; do [ -e "$f" ] && tar -xzf "$f"; done
           for f in *.zip; do [ -e "$f" ] && unzip -q "$f"; done
           cd ..
 
-          RIPPER_BIN=$(find assetripper -type f -name "AssetRipper*" ! -name "*.dll" ! -name "*.json" ! -name "*.tar*" ! -name "*.zip" | head -n 1)
+          RIPPER_BIN=$(find assetripper -type f -name "AssetRipper*" ! -name "*.dll" ! -name "*.json" ! -name "*.zip" ! -name "*.dylib" | head -n 1)
           chmod +x "$RIPPER_BIN"
 
           "$RIPPER_BIN" --headless --port 50123 &
           RIPPER_PID=$!
           sleep 6
 
-          GAME_DIR=$(find "$PWD/pc_game/extracted" -maxdepth 3 -name "*_Data" -printf "%h\n" | head -n 1)
+          GAME_DIR=$(find "$PWD/pc_game/extracted" -maxdepth 3 -name "*_Data" -exec dirname {} \; | head -n 1)
           HOST="http://127.0.0.1:50123"
           curl -f -L --data-urlencode "Path=$GAME_DIR" "${HOST}/LoadFolder"
           curl -f -L --data-urlencode "Path=$PWD/unity_proj" "${HOST}/Export/UnityProject"
           kill $RIPPER_PID || true
 
-      - name: Inject iOS Scripts & Strip Slow-Importing PC Bloat
+      - name: Inject iOS Scripts & Strip Slow Bloat
         run: |
-          PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
+          PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -exec dirname {} \; | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
 
           mkdir -p "$PROJ_DIR/Assets/Scripts" "$PROJ_DIR/Assets/Editor"
           cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
           cp overlay/Assets/Editor/iOSBuildPostProcessor.cs "$PROJ_DIR/Assets/Editor/"
 
-          # Remove Windows-only DLLs (keep shaders, cubemaps and lighting)
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
+          rm -rf "$PROJ_DIR/Assets/Shader" "$PROJ_DIR/Assets/Cubemap"
+          find "$PROJ_DIR/Assets" -iname "*LightingData*.asset" -delete || true
 
-          # Remove case-colliding duplicate files
           python3 -c '
           import os
           seen = set()
@@ -93,22 +91,11 @@ jobs:
                       seen.add(low)
           '
 
-      - name: Restore Unity Library Cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-unity-lib-v5-${{ github.run_id }}
-          restore-keys: sonicgt-unity-lib-v5-
-
-      - name: Extract Unity 2019.4.4f1 + iOS Engine & Legacy Libraries
+      - name: Install Unity 2019.4.4f1 + iOS Support (Native macOS)
         run: |
-          mkdir -p legacy_libs
-          docker create --name unity_tmp unityci/editor:ubuntu-2019.4.4f1-ios-1
-          docker cp unity_tmp:/opt/unity ./unity_editor
-          docker run --rm --entrypoint bash -v "$PWD/legacy_libs:/out" unityci/editor:ubuntu-2019.4.4f1-ios-1 \
-            -c "cp -a /usr/lib/x86_64-linux-gnu/libgconf* /usr/lib/x86_64-linux-gnu/libORBit* /usr/lib/x86_64-linux-gnu/libdbus-glib* /lib/x86_64-linux-gnu/libpcre.so.3* /out/ 2>/dev/null || true"
-          docker rm unity_tmp
-          chmod +x ./unity_editor/Editor/Unity
+          brew install --cask unity-hub
+          HUB_BIN="/Applications/Unity Hub.app/Contents/MacOS/Unity Hub"
+          "$HUB_BIN" -- --headless install --version 2019.4.4f1 --changeset 1f1dac67805b --module ios --childModules
 
       - name: Activate Personal Unity License
         uses: RageAgainstThePixel/activate-unity-license@v3
@@ -118,13 +105,12 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
 
       - name: Export iOS Xcode Project via Unity
-        timeout-minutes: 45
+        timeout-minutes: 30
         run: |
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
-          sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
+          sed -i '' "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
-          LD_LIBRARY_PATH="$PWD/legacy_libs:$LD_LIBRARY_PATH" \
-          xvfb-run --auto-servernum "$PWD/unity_editor/Editor/Unity" \
+          "/Applications/Unity/Hub/Editor/2019.4.4f1/Unity.app/Contents/MacOS/Unity" \
             -batchmode -nographics -accept-apiupdate -quit \
             -overrideMaxTextureSize 512 \
             -overrideTextureCompression ASTC \
@@ -135,60 +121,25 @@ jobs:
 
           test -f "$PWD/build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
 
-      - name: Stop Background Processes & Save Cache
-        if: always()
-        run: |
-          pkill -9 -f UnityShaderCompiler || true
-          pkill -9 -f Unity || true
-          sleep 2
-
-      - name: Save Unity Library Cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-unity-lib-v5-${{ github.run_id }}
-
-      - name: Upload Xcode Project
-        uses: actions/upload-artifact@v4
-        with:
-          name: SonicGT-Xcode
-          path: build_ios/iOS/${{ env.APP_NAME }}
-          retention-days: 1
-
-  compile-ipa:
-    needs: rip-and-export-xcode
-    runs-on: macos-15
-    steps:
-      - name: Download Xcode Project
-        uses: actions/download-artifact@v4
-        with:
-          name: SonicGT-Xcode
-          path: xcode_build
-
       - name: Compile Unsigned IPA
-        working-directory: xcode_build
+        working-directory: build_ios/iOS/${{ env.APP_NAME }}
         run: |
-          # Artifacts lose execute permissions between jobs
-          find . -type f \( -name "*.sh" -o -name "MapFileParser" -o -name "il2cpp*" -o -name "usymtool" \) -exec chmod +x {} +
-
           xcodebuild -project Unity-iPhone.xcodeproj \
             -scheme Unity-iPhone \
             -configuration Release \
             -sdk iphoneos \
             -arch arm64 \
-            -derivedDataPath "$PWD/dd" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build
 
           mkdir -p Payload
-          cp -R dd/Build/Products/Release-iphoneos/*.app Payload/
+          cp -R build/Release-iphoneos/*.app Payload/
           zip -r -y "${APP_NAME}-iOS.ipa" Payload
 
       - name: Upload Final iOS IPA
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.APP_NAME }}-iOS-IPA
-          path: xcode_build/${{ env.APP_NAME }}-iOS.ipa
+          path: build_ios/iOS/${{ env.APP_NAME }}/${{ env.APP_NAME }}-iOS.ipa
