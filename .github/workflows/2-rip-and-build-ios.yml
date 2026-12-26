@@ -85,7 +85,6 @@ jobs:
       - name: Activate Personal Unity License
         uses: RageAgainstThePixel/activate-unity-license@v3
         with:
-          license-type: 'personal'
           username: ${{ secrets.UNITY_EMAIL }}
           password: ${{ secrets.UNITY_PASSWORD }}
 
@@ -96,6 +95,7 @@ jobs:
           {
             echo "ULF<<EOF"
             cat "$ULF_FILE"
+            echo ""
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
