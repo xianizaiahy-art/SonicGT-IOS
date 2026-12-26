@@ -15,7 +15,15 @@ jobs:
         with:
           path: overlay
 
+      - name: Restore Ripped Unity Project Cache
+        id: cache-ripped
+        uses: actions/cache/restore@v4
+        with:
+          path: unity_proj
+          key: sonicgt-ripped-${{ secrets.GAME_FILE_ID }}
+
       - name: Restore Sonic GT Zip Cache
+        if: steps.cache-ripped.outputs.cache-hit != 'true'
         id: cache-game
         uses: actions/cache/restore@v4
         with:
@@ -23,20 +31,21 @@ jobs:
           key: sonicgt-zip-${{ secrets.GAME_FILE_ID }}
 
       - name: Download & Save Sonic GT Zip Cache
-        if: steps.cache-game.outputs.cache-hit != 'true'
+        if: steps.cache-ripped.outputs.cache-hit != 'true' && steps.cache-game.outputs.cache-hit != 'true'
         run: |
           pip3 install -q gdown
           mkdir -p pc_game
           gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
 
       - name: Save Zip Cache Immediately
-        if: steps.cache-game.outputs.cache-hit != 'true'
+        if: steps.cache-ripped.outputs.cache-hit != 'true' && steps.cache-game.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: pc_game/sonicgt.zip
           key: sonicgt-zip-${{ secrets.GAME_FILE_ID }}
 
       - name: Extract Sonic GT & Run AssetRipper (macOS ARM64)
+        if: steps.cache-ripped.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -62,6 +71,13 @@ jobs:
           curl -f -L --data-urlencode "Path=$GAME_DIR" "${HOST}/LoadFolder"
           curl -f -L --data-urlencode "Path=$PWD/unity_proj" "${HOST}/Export/UnityProject"
           kill $RIPPER_PID || true
+
+      - name: Save Ripped Unity Project Cache
+        if: steps.cache-ripped.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: unity_proj
+          key: sonicgt-ripped-${{ secrets.GAME_FILE_ID }}
 
       - name: Inject iOS Scripts & Strip Slow Bloat
         run: |
@@ -93,11 +109,11 @@ jobs:
                       seen.add(low)
           '
 
-      - name: Install Unity 2019.4.4f1 + iOS Support (Native macOS)
+      - name: Install Unity 2019.4.4f1 + iOS Support via Unity CLI
         run: |
-          brew install --cask unity-hub
-          HUB_BIN="/Applications/Unity Hub.app/Contents/MacOS/Unity Hub"
-          "$HUB_BIN" -- --headless install --version 2019.4.4f1 --changeset 1f1dac67805b --module ios --childModules
+          curl -fsSL https://unity.com | bash
+          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          unity install 2019.4.4f1 --changeset 1f1dac67805b --module ios
 
       - name: Activate Personal Unity License
         uses: RageAgainstThePixel/activate-unity-license@v3
@@ -112,7 +128,8 @@ jobs:
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i '' "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
-          "/Applications/Unity/Hub/Editor/2019.4.4f1/Unity.app/Contents/MacOS/Unity" \
+          UNITY_APP=$(find /Applications "$HOME" -maxdepth 5 -path "*/2019.4.4f1/Unity.app/Contents/MacOS/Unity" | head -n 1)
+          "$UNITY_APP" \
             -batchmode -nographics -accept-apiupdate -quit \
             -overrideMaxTextureSize 512 \
             -overrideTextureCompression ASTC \
