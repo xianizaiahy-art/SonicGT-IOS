@@ -75,6 +75,15 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
+      - name: Extract Unity 2019.4.4f1 + iOS Engine & Legacy Libraries
+        run: |
+          mkdir -p legacy_libs
+          docker create --name unity_tmp unityci/editor:ubuntu-2019.4.4f1-ios-1
+          docker cp unity_tmp:/opt/unity ./unity_editor
+          docker cp unity_tmp:/usr/lib/x86_64-linux-gnu ./legacy_libs/gnu
+          docker rm unity_tmp
+          chmod +x ./unity_editor/Editor/Unity
+
       - name: Activate Personal Unity License
         uses: RageAgainstThePixel/activate-unity-license@v3
         with:
@@ -84,18 +93,15 @@ jobs:
 
       - name: Export iOS Xcode Project via Unity
         run: |
-          mkdir -p "$PWD/build_ios/iOS/SonicGT" "$HOME/.local/share/unity3d" "$HOME/.config/unityhub"
-          docker run --rm \
-            -v "$PWD:/work" \
-            -v "$HOME/.local/share/unity3d:/root/.local/share/unity3d" \
-            -v "$HOME/.config/unityhub:/root/.config/unityhub" \
-            -w /work \
-            unityci/editor:ubuntu-2019.4.4f1-ios-1 \
-            xvfb-run --auto-servernum unity-editor -batchmode -nographics -quit \
-              -projectPath "/work/${PROJ_DIR}" \
-              -buildTarget iOS \
-              -executeMethod iOSBuildPostProcessor.BuildiOS \
-              -logFile -
+          mkdir -p "$PWD/build_ios/iOS/SonicGT"
+          sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
+
+          LD_LIBRARY_PATH="$PWD/legacy_libs/gnu:$LD_LIBRARY_PATH" \
+          xvfb-run --auto-servernum "$PWD/unity_editor/Editor/Unity" -batchmode -nographics -quit \
+            -projectPath "$PWD/${PROJ_DIR}" \
+            -buildTarget iOS \
+            -executeMethod iOSBuildPostProcessor.BuildiOS \
+            -logFile -
 
           test -f "$PWD/build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
 
