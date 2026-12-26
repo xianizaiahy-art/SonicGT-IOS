@@ -45,10 +45,12 @@ jobs:
 
           gh release download -R AssetRipper/AssetRipper -p "*mac*arm64*" -D assetripper
           cd assetripper
+          for f in *.tar.xz; do [ -e "$f" ] && tar -xJf "$f"; done
+          for f in *.tar.gz *.tgz; do [ -e "$f" ] && tar -xzf "$f"; done
           for f in *.zip; do [ -e "$f" ] && unzip -q "$f"; done
           cd ..
 
-          RIPPER_BIN=$(find assetripper -type f -name "AssetRipper*" ! -name "*.dll" ! -name "*.json" ! -name "*.zip" ! -name "*.dylib" | head -n 1)
+          RIPPER_BIN=$(find assetripper -type f -name "AssetRipper*" ! -name "*.dll" ! -name "*.json" ! -name "*.tar*" ! -name "*.zip" ! -name "*.dylib" | head -n 1)
           chmod +x "$RIPPER_BIN"
 
           "$RIPPER_BIN" --headless --port 50123 &
