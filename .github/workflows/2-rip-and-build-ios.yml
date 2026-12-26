@@ -5,7 +5,7 @@ on:
 
 env:
   APP_NAME: "SonicGT"
-  UNITY_VERSION: "2019.4.40f1"
+  UNITY_VERSION: "2019.4.4f1"
 
 jobs:
   rip-and-export-xcode:
@@ -30,7 +30,7 @@ jobs:
           mkdir -p pc_game
           gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
 
-      - name: Save Zip Cache Immediately (Protects Google Drive Quota)
+      - name: Save Zip Cache Immediately
         if: steps.cache-game.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -70,9 +70,6 @@ jobs:
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
           echo "Found Unity project at: $PROJ_DIR"
 
-          # Initialize a dummy git repo so game-ci/unity-builder's git check succeeds
-          git -C "$PROJ_DIR" init -q
-
           mkdir -p "$PROJ_DIR/Assets/Scripts" "$PROJ_DIR/Assets/Editor"
           cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
           cp overlay/Assets/Editor/iOSBuildPostProcessor.cs "$PROJ_DIR/Assets/Editor/"
@@ -80,11 +77,11 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-          # Auto-detect exact Unity version from ProjectVersion.txt if available
-          if [ -f "$PROJ_DIR/ProjectSettings/ProjectVersion.txt" ]; then
-            DETECTED_VER=$(grep "m_EditorVersion:" "$PROJ_DIR/ProjectSettings/ProjectVersion.txt" | awk '{print $2}' | tr -d '\r')
-            echo "Detected Unity version: $DETECTED_VER"
-          fi
+          git -C "$PROJ_DIR" init -q
+          git -C "$PROJ_DIR" config user.email "ci@local"
+          git -C "$PROJ_DIR" config user.name "CI"
+          git -C "$PROJ_DIR" add .
+          git -C "$PROJ_DIR" commit -q -m "Init"
 
       - name: Export iOS Xcode Project via Unity
         uses: game-ci/unity-builder@v4
@@ -95,7 +92,8 @@ jobs:
           projectPath: ${{ env.PROJ_DIR }}
           targetPlatform: iOS
           unityVersion: ${{ env.UNITY_VERSION }}
-          customImage: unityci/editor:ubuntu-2019.4.40f1-ios-1
+          customImage: unityci/editor:ubuntu-2019.4.4f1-ios-1
+          versioning: None
           buildsPath: build_ios
           buildName: ${{ env.APP_NAME }}
 
