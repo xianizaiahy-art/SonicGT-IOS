@@ -89,23 +89,18 @@ jobs:
           docker run --rm \
             -v "$PWD:/work" \
             -w /work \
-            -e UNITY_EMAIL="$UNITY_EMAIL" \
-            -e UNITY_PASSWORD="$UNITY_PASSWORD" \
             unityci/editor:ubuntu-2019.4.4f1-ios-1 \
-            bash -c '
-              CLIENT=$(find /opt -name "Unity.Licensing.Client" 2>/dev/null | head -n 1)
-              if [ -n "$CLIENT" ]; then
-                DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$CLIENT" --activate-ulf --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" || true
-              fi
-              xvfb-run --auto-servernum unity-editor -batchmode -nographics -quit \
-                -projectPath "/work/${PROJ_DIR}" \
-                -buildTarget iOS \
-                -executeMethod iOSBuildPostProcessor.BuildiOS \
-                -logFile /work/unity_build.log
-            ' || true
+            xvfb-run --auto-servernum unity-editor -batchmode -quit \
+              -username "$UNITY_EMAIL" \
+              -password "$UNITY_PASSWORD" \
+              -projectPath "/work/${PROJ_DIR}" \
+              -buildTarget iOS \
+              -executeMethod iOSBuildPostProcessor.BuildiOS \
+              -logFile /work/unity_build.log || true
 
           sleep 2
           kill $TAIL_PID || true
+          test -f "build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
