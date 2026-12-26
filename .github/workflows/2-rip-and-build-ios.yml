@@ -75,11 +75,26 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-      - name: Export iOS Xcode Project via Unity (Live Logs)
-        timeout-minutes: 25
+      - name: Activate Personal License via Unity Hub Client
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          wget -qO - https://unity3d.com | gpg --dearmor | sudo tee /usr/share/keyrings/Unity_Technologies_ApS.gpg > /dev/null
+          sudo sh -c 'echo "deb [signed-by=/usr/share/keyrings/Unity_Technologies_ApS.gpg] https://unity3d.com stable main" > /etc/apt/sources.list.d/unityhub.list'
+          sudo apt-get update -qq && sudo apt-get install -y -qq unityhub
+
+          CLIENT_BIN=$(find /opt/unityhub -name "Unity.Licensing.Client" | head -n 1)
+          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$CLIENT_BIN" \
+            --activate-ulf \
+            --username "$UNITY_EMAIL" \
+            --password "$UNITY_PASSWORD"
+
+          mkdir -p unity_lic
+          cp ~/.local/share/unity3d/Unity/Unity_lic.ulf unity_lic/Unity_lic.ulf
+
+      - name: Export iOS Xcode Project via Unity (Live Logs)
+        timeout-minutes: 25
         run: |
           mkdir -p build_ios/iOS/SonicGT
           touch unity_build.log
@@ -88,11 +103,10 @@ jobs:
 
           docker run --rm \
             -v "$PWD:/work" \
+            -v "$PWD/unity_lic/Unity_lic.ulf:/root/.local/share/unity3d/Unity/Unity_lic.ulf" \
             -w /work \
             unityci/editor:ubuntu-2019.4.4f1-ios-1 \
             xvfb-run --auto-servernum unity-editor -batchmode -nographics -quit \
-              -username "$UNITY_EMAIL" \
-              -password "$UNITY_PASSWORD" \
               -projectPath "/work/${PROJ_DIR}" \
               -buildTarget iOS \
               -executeMethod iOSBuildPostProcessor.BuildiOS \
