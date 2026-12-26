@@ -119,7 +119,7 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
 
       - name: Export iOS Xcode Project via Unity
-        timeout-minutes: 90
+        timeout-minutes: 210
         run: |
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
