@@ -81,6 +81,7 @@ jobs:
           docker create --name unity_tmp unityci/editor:ubuntu-2019.4.4f1-ios-1
           docker cp unity_tmp:/opt/unity ./unity_editor
           docker cp unity_tmp:/usr/lib/x86_64-linux-gnu ./legacy_libs/gnu
+          docker cp unity_tmp:/lib/x86_64-linux-gnu ./legacy_libs/lib
           docker rm unity_tmp
           chmod +x ./unity_editor/Editor/Unity
 
@@ -96,7 +97,7 @@ jobs:
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
-          LD_LIBRARY_PATH="$PWD/legacy_libs/gnu:$LD_LIBRARY_PATH" \
+          LD_LIBRARY_PATH="$PWD/legacy_libs/gnu:$PWD/legacy_libs/lib:$LD_LIBRARY_PATH" \
           xvfb-run --auto-servernum "$PWD/unity_editor/Editor/Unity" -batchmode -nographics -quit \
             -projectPath "$PWD/${PROJ_DIR}" \
             -buildTarget iOS \
