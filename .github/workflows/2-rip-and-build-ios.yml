@@ -63,7 +63,7 @@ jobs:
           curl -f -L --data-urlencode "Path=$PWD/unity_proj" "${HOST}/Export/UnityProject"
           kill $RIPPER_PID || true
 
-      - name: Inject iOS Scripts & Clean PC Plugins
+      - name: Inject iOS Scripts, Deduplicate Casing & Clean PC Plugins
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
@@ -75,11 +75,28 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
+          # Remove duplicate case-colliding files (e.g. scared.png vs Scared.png) that trap Unity's GuidDB in an infinite loop on Linux
+          python3 -c '
+          import os
+          seen = set()
+          for root, dirs, files in os.walk("'"$PROJ_DIR"'/Assets"):
+              dirs.sort()
+              for f in sorted(files):
+                  if f.endswith(".meta"): continue
+                  full = os.path.join(root, f)
+                  low = full.lower()
+                  if low in seen:
+                      os.remove(full)
+                      if os.path.exists(full + ".meta"): os.remove(full + ".meta")
+                  else:
+                      seen.add(low)
+          '
+
       - name: Restore Unity Library Cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-unity-lib-v1
+          key: sonicgt-unity-lib-v2
 
       - name: Extract Unity 2019.4.4f1 + iOS Engine & Legacy Libraries
         run: |
@@ -99,7 +116,7 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
 
       - name: Export iOS Xcode Project via Unity
-        timeout-minutes: 60
+        timeout-minutes: 35
         run: |
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
@@ -118,7 +135,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-unity-lib-v1
+          key: sonicgt-unity-lib-v2
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
