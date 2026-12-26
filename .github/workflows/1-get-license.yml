@@ -1,0 +1,20 @@
+name: 1 - Get Unity 2019 License
+
+on:
+  workflow_dispatch:
+
+jobs:
+  get-alf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: game-ci/unity-request-activation-file@v2
+        id: get-file
+        with:
+          unityVersion: 2019.4.40f1
+          customImage: unityci/editor:ubuntu-2019.4.40f1-base-1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Unity2019_ALF
+          path: ${{ steps.get-file.outputs.filePath }}
+          
