@@ -63,7 +63,7 @@ jobs:
           curl -f -L --data-urlencode "Path=$PWD/unity_proj" "${HOST}/Export/UnityProject"
           kill $RIPPER_PID || true
 
-      - name: Inject iOS Scripts, Fast Mobile Shaders & Clean PC Plugins
+      - name: Inject iOS Scripts & Strip Slow-Importing PC Bloat
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
@@ -72,8 +72,12 @@ jobs:
           cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
           cp overlay/Assets/Editor/iOSBuildPostProcessor.cs "$PROJ_DIR/Assets/Editor/"
 
+          # Remove Windows-only DLLs and heavy PC shaders/cubemaps/lightmaps that cause 50-minute imports
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
+          find "$PROJ_DIR/Assets/Shader" -type f -delete 2>/dev/null || true
+          find "$PROJ_DIR/Assets/Cubemap" -type f -delete 2>/dev/null || true
+          find "$PROJ_DIR/Assets" -iname "*LightingData*.asset" -delete 2>/dev/null || true
 
           # Remove case-colliding duplicate files
           python3 -c '
@@ -92,14 +96,11 @@ jobs:
                       seen.add(low)
           '
 
-          # Delete heavy decompiled PC shaders so Unity uses fast built-in Mobile shaders instead of spending 50 mins compiling DX11 shaders
-          find "$PROJ_DIR/Assets/Shader" -type f -delete 2>/dev/null || true
-
       - name: Restore Unity Library Cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-unity-lib-v2
+          key: sonicgt-unity-lib-v4
 
       - name: Extract Unity 2019.4.4f1 + iOS Engine & Legacy Libraries
         run: |
@@ -119,13 +120,16 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
 
       - name: Export iOS Xcode Project via Unity
-        timeout-minutes: 210
+        timeout-minutes: 25
         run: |
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
           LD_LIBRARY_PATH="$PWD/legacy_libs:$LD_LIBRARY_PATH" \
-          xvfb-run --auto-servernum "$PWD/unity_editor/Editor/Unity" -batchmode -nographics -accept-apiupdate -quit \
+          xvfb-run --auto-servernum "$PWD/unity_editor/Editor/Unity" \
+            -batchmode -nographics -accept-apiupdate -quit \
+            -overrideMaxTextureSize 512 \
+            -overrideTextureCompression ASTC \
             -projectPath "$PWD/${PROJ_DIR}" \
             -buildTarget iOS \
             -executeMethod iOSBuildPostProcessor.BuildiOS \
@@ -133,7 +137,7 @@ jobs:
 
           test -f "$PWD/build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
 
-      - name: Stop Background Shader Compilers & Save Cache
+      - name: Stop Background Processes & Save Cache
         if: always()
         run: |
           pkill -9 -f UnityShaderCompiler || true
@@ -145,7 +149,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-unity-lib-v3
+          key: sonicgt-unity-lib-v4
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
