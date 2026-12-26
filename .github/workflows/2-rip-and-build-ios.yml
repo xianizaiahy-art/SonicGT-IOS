@@ -16,11 +16,20 @@ jobs:
         with:
           path: overlay
 
-      - name: Download Sonic GT from Google Drive
+      - name: Cache Sonic GT Zip (Prevents Google Drive Limit)
+        id: cache-game
+        uses: actions/cache@v4
+        with:
+          path: pc_game/sonicgt.zip
+          key: sonicgt-zip-${{ secrets.GAME_FILE_ID }}
+
+      - name: Download & Extract Sonic GT
         run: |
-          pip install -q gdown
           mkdir -p pc_game/extracted
-          gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
+          if [ ! -f pc_game/sonicgt.zip ]; then
+            pip install -q gdown
+            gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
+          fi
           unzip -q pc_game/sonicgt.zip -d pc_game/extracted
 
       - name: Run AssetRipper CLI in Cloud
@@ -30,21 +39,24 @@ jobs:
           mkdir -p assetripper unity_proj
           gh release download -R AssetRipper/AssetRipper -p "*linux*x64*" -D assetripper
           cd assetripper
+          for f in *.tar.xz; do [ -e "$f" ] && tar -xJf "$f"; done
           for f in *.tar.gz *.tgz; do [ -e "$f" ] && tar -xzf "$f"; done
           for f in *.zip; do [ -e "$f" ] && unzip -q "$f"; done
           cd ..
-          RIPPER_BIN=$(find assetripper -type f -name "AssetRipper*" ! -name "*.dll" ! -name "*.json" ! -name "*.tar.gz" ! -name "*.zip" | head -n 1)
+
+          RIPPER_BIN=$(find assetripper -type f -name "AssetRipper*" ! -name "*.dll" ! -name "*.json" ! -name "*.tar*" ! -name "*.zip" | head -n 1)
+          echo "Using binary: $RIPPER_BIN"
           chmod +x "$RIPPER_BIN"
 
           "$RIPPER_BIN" --headless --port 50123 &
           RIPPER_PID=$!
-          sleep 5
+          sleep 6
 
           GAME_DIR=$(find "$PWD/pc_game/extracted" -maxdepth 3 -name "*_Data" -printf "%h\n" | head -n 1)
           echo "Ripping game folder: $GAME_DIR"
 
-          curl -f -L --data-urlencode "Path=$GAME_DIR" http://127.0.0
-          curl -f -L --data-urlencode "Path=$PWD/unity_proj" http://127.0.0
+          curl -f -L --data-urlencode "Path=$GAME_DIR" "http://127.0.0"
+          curl -f -L --data-urlencode "Path=$PWD/unity_proj" "http://127.0.0"
           kill $RIPPER_PID || true
 
       - name: Inject iOS Scripts & Clean PC Plugins
