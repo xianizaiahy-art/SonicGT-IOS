@@ -1,11 +1,22 @@
 #if UNITY_IOS
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.Callbacks;
 using UnityEditor.iOS.Xcode;
 
 public class iOSBuildPostProcessor
 {
+    public static void BuildiOS()
+    {
+        string[] scenes = EditorBuildSettings.scenes
+            .Where(s => s.enabled)
+            .Select(s => s.path)
+            .ToArray();
+
+        BuildPipeline.BuildPlayer(scenes, "/work/build_ios/iOS/SonicGT", BuildTarget.iOS, BuildOptions.None);
+    }
+
     [PostProcessBuild(999)]
     public static void OnPostProcessBuild(BuildTarget target, string pathToBuiltProject)
     {
