@@ -35,12 +35,23 @@ jobs:
           cd ..
           RIPPER_BIN=$(find assetripper -type f -name "AssetRipper*" ! -name "*.dll" ! -name "*.json" ! -name "*.tar.gz" ! -name "*.zip" | head -n 1)
           chmod +x "$RIPPER_BIN"
-          "$RIPPER_BIN" pc_game/extracted -o unity_proj --headless || true
+
+          "$RIPPER_BIN" --headless --port 50123 &
+          RIPPER_PID=$!
+          sleep 5
+
+          GAME_DIR=$(find "$PWD/pc_game/extracted" -maxdepth 3 -name "*_Data" -printf "%h\n" | head -n 1)
+          echo "Ripping game folder: $GAME_DIR"
+
+          curl -f -L --data-urlencode "Path=$GAME_DIR" http://127.0.0
+          curl -f -L --data-urlencode "Path=$PWD/unity_proj" http://127.0.0
+          kill $RIPPER_PID || true
 
       - name: Inject iOS Scripts & Clean PC Plugins
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
+          echo "Found Unity project at: $PROJ_DIR"
 
           mkdir -p "$PROJ_DIR/Assets/Scripts" "$PROJ_DIR/Assets/Editor"
           cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
