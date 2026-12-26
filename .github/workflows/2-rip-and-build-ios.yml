@@ -75,22 +75,12 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-      - name: Download & Install Unity 2019.4.4f1 + iOS Support
+      - name: Extract Prebuilt Unity 2019.4.4f1 + iOS Engine
         run: |
-          mkdir -p unity_editor
-          curl -f -L -o Unity.tar.xz "https://unity3d.com"
-          tar -xJf Unity.tar.xz -C unity_editor
-          rm -f Unity.tar.xz
-
-          curl -f -L -o iOS.pkg "https://unity3d.com"
-          sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full cpio
-          mkdir -p ios_pkg/extracted
-          7z x iOS.pkg -oios_pkg
-          cd ios_pkg/extracted && zcat ../Payload~ | cpio -idmv --quiet
-          cd ../..
-          mkdir -p unity_editor/Editor/Data/PlaybackEngines/iOSSupport
-          cp -R ios_pkg/extracted/* unity_editor/Editor/Data/PlaybackEngines/iOSSupport/
-          rm -rf iOS.pkg ios_pkg
+          docker create --name unity_tmp unityci/editor:ubuntu-2019.4.4f1-ios-1
+          docker cp unity_tmp:/opt/unity ./unity_editor
+          docker rm unity_tmp
+          chmod +x ./unity_editor/Editor/Unity
 
       - name: Activate Personal Unity License
         uses: RageAgainstThePixel/activate-unity-license@v3
