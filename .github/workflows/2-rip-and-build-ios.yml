@@ -8,7 +8,7 @@ env:
 
 jobs:
   build-sonicgt-ipa:
-    runs-on: xcode-27
+    runs-on: macos-27
     steps:
       - name: Checkout Overlay Scripts
         uses: actions/checkout@v4
@@ -109,11 +109,14 @@ jobs:
                       seen.add(low)
           '
 
-      - name: Install Unity 2019.4.4f1 + iOS Support via Unity CLI
+      - name: Install Unity 2019.4.4f1 + iOS Support (macOS .pkg)
         run: |
-          curl -fsSL https://unity.com | bash
-          export PATH="$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
-          unity install 2019.4.4f1 --changeset 1f1dac67805b --module ios
+          BASE="https://unity3d.com"
+          curl -f -L -o Unity.pkg "${BASE}/MacEditorInstaller/Unity-2019.4.4f1.pkg"
+          curl -f -L -o Unity-iOS.pkg "${BASE}/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-2019.4.4f1.pkg"
+          sudo installer -pkg Unity.pkg -target /
+          sudo installer -pkg Unity-iOS.pkg -target /
+          rm -f Unity.pkg Unity-iOS.pkg
 
       - name: Activate Personal Unity License
         uses: RageAgainstThePixel/activate-unity-license@v3
@@ -128,8 +131,7 @@ jobs:
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i '' "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
-          UNITY_APP=$(find /Applications "$HOME" -maxdepth 5 -path "*/2019.4.4f1/Unity.app/Contents/MacOS/Unity" | head -n 1)
-          "$UNITY_APP" \
+          "/Applications/Unity/Unity.app/Contents/MacOS/Unity" \
             -batchmode -nographics -accept-apiupdate -quit \
             -overrideMaxTextureSize 512 \
             -overrideTextureCompression ASTC \
