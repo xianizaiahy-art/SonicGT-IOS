@@ -75,7 +75,7 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-      - name: Extract Unity 2019.4.4f1 + iOS Engine & Legacy Libraries
+      - name: Extract Unity 2019.4.4f1 + iOS Engine & Helper Libraries
         run: |
           mkdir -p legacy_libs
           docker create --name unity_tmp unityci/editor:ubuntu-2019.4.4f1-ios-1
@@ -83,6 +83,7 @@ jobs:
           docker cp unity_tmp:/usr/lib/x86_64-linux-gnu ./legacy_libs/gnu
           docker cp unity_tmp:/lib/x86_64-linux-gnu ./legacy_libs/lib
           docker rm unity_tmp
+          rm -f legacy_libs/*/libc.so* legacy_libs/*/libc-* legacy_libs/*/ld-linux* legacy_libs/*/libm.so* legacy_libs/*/libm-* legacy_libs/*/libpthread* legacy_libs/*/libdl* legacy_libs/*/librt*
           chmod +x ./unity_editor/Editor/Unity
 
       - name: Activate Personal Unity License
