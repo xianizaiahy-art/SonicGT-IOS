@@ -68,9 +68,10 @@ jobs:
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
 
-          mkdir -p "$PROJ_DIR/Assets/Scripts" "$PROJ_DIR/Assets/Editor"
+          mkdir -p "$PROJ_DIR/Assets/Scripts" "$PROJ_DIR/Assets/Editor" ProjectSettings
           cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
           cp overlay/Assets/Editor/iOSBuildPostProcessor.cs "$PROJ_DIR/Assets/Editor/"
+          cp "$PROJ_DIR/ProjectSettings/ProjectVersion.txt" ProjectSettings/ProjectVersion.txt
 
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
@@ -78,7 +79,6 @@ jobs:
       - name: Setup Unity 2019.4.4f1 + iOS Module
         uses: RageAgainstThePixel/unity-setup@v3
         with:
-          unity-version: '2019.4.4f1'
           build-targets: 'iOS'
           allow-security-alert: true
 
