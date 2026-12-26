@@ -1,0 +1,96 @@
+name: 2 - Rip & Build Sonic GT iOS IPA
+
+on:
+  workflow_dispatch:
+
+env:
+  APP_NAME: "SonicGT"
+  UNITY_VERSION: "2019.4.40f1"
+
+jobs:
+  rip-and-export-xcode:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Overlay Scripts
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Download Sonic GT from Google Drive
+        run: |
+          pip install -q gdown
+          mkdir -p pc_game/extracted
+          gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
+          unzip -q pc_game/sonicgt.zip -d pc_game/extracted
+
+      - name: Run AssetRipper CLI in Cloud
+        run: |
+          curl -L -o assetripper.zip "https://github.com"
+          unzip -q assetripper.zip -d assetripper
+          chmod +x assetripper/AssetRipper*
+          mkdir -p unity_proj
+          ./assetripper/AssetRipper* pc_game/extracted -o unity_proj --headless || true
+
+      - name: Inject iOS Scripts & Clean PC Plugins
+        run: |
+          PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
+          echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
+
+          mkdir -p "$PROJ_DIR/Assets/Scripts" "$PROJ_DIR/Assets/Editor"
+          cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
+          cp overlay/Assets/Editor/iOSBuildPostProcessor.cs "$PROJ_DIR/Assets/Editor/"
+
+          find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
+          find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
+
+      - name: Export iOS Xcode Project via Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          projectPath: ${{ env.PROJ_DIR }}
+          targetPlatform: iOS
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-2019.4.40f1-ios-1
+          buildsPath: build_ios
+          buildName: ${{ env.APP_NAME }}
+
+      - name: Upload Xcode Project
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonicGT-Xcode
+          path: build_ios/iOS/${{ env.APP_NAME }}
+          retention-days: 1
+
+  compile-ipa:
+    needs: rip-and-export-xcode
+    runs-on: macos-15
+    steps:
+      - name: Download Xcode Project
+        uses: actions/download-artifact@v4
+        with:
+          name: SonicGT-Xcode
+          path: xcode_build
+
+      - name: Compile Unsigned IPA
+        working-directory: xcode_build
+        run: |
+          xcodebuild -project Unity-iPhone.xcodeproj \
+            -scheme Unity-iPhone \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/*.app Payload/
+          zip -r -y "${APP_NAME}-iOS.ipa" Payload
+
+      - name: Upload Final iOS IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-iOS-IPA
+          path: xcode_build/${{ env.APP_NAME }}-iOS.ipa
