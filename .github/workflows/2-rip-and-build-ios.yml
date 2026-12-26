@@ -5,7 +5,6 @@ on:
 
 env:
   APP_NAME: "SonicGT"
-  UNITY_VERSION: "2019.4.4f1"
 
 jobs:
   rip-and-export-xcode:
@@ -64,11 +63,10 @@ jobs:
           curl -f -L --data-urlencode "Path=$PWD/unity_proj" "${HOST}/Export/UnityProject"
           kill $RIPPER_PID || true
 
-      - name: Inject iOS Scripts, Init Git & Clean PC Plugins
+      - name: Inject iOS Scripts & Clean PC Plugins
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
-          echo "Found Unity project at: $PROJ_DIR"
 
           mkdir -p "$PROJ_DIR/Assets/Scripts" "$PROJ_DIR/Assets/Editor"
           cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
@@ -77,25 +75,24 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-          git -C "$PROJ_DIR" init -q
-          git -C "$PROJ_DIR" config user.email "ci@local"
-          git -C "$PROJ_DIR" config user.name "CI"
-          git -C "$PROJ_DIR" add .
-          git -C "$PROJ_DIR" commit -q -m "Init"
-
       - name: Export iOS Xcode Project via Unity
-        uses: game-ci/unity-builder@v4
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          projectPath: ${{ env.PROJ_DIR }}
-          targetPlatform: iOS
-          unityVersion: ${{ env.UNITY_VERSION }}
-          customImage: unityci/editor:ubuntu-2019.4.4f1-ios-1
-          versioning: None
-          buildsPath: build_ios
-          buildName: ${{ env.APP_NAME }}
+        run: |
+          mkdir -p build_ios/iOS/SonicGT
+          docker run --rm \
+            -v "$PWD:/work" \
+            -w /work \
+            unityci/editor:ubuntu-2019.4.4f1-ios-1 \
+            unity-editor -batchmode -nographics -quit \
+              -username "$UNITY_EMAIL" \
+              -password "$UNITY_PASSWORD" \
+              -projectPath "/work/${PROJ_DIR}" \
+              -buildTarget iOS \
+              -executeMethod iOSBuildPostProcessor.BuildiOS \
+              -logFile /work/unity_build.log || true
+          tail -n 100 /work/unity_build.log
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
