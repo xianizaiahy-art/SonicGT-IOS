@@ -72,7 +72,7 @@ jobs:
           cp overlay/Assets/Scripts/iOSRuntimeInject.cs "$PROJ_DIR/Assets/Scripts/"
           cp overlay/Assets/Editor/iOSBuildPostProcessor.cs "$PROJ_DIR/Assets/Editor/"
 
-          # Remove Windows-only DLLs and heavy PC shaders/cubemaps/lightmaps that cause 50-minute imports
+          # Remove Windows-only DLLs and heavy PC shaders/cubemaps/lightmaps
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
           find "$PROJ_DIR/Assets/Shader" -type f -delete 2>/dev/null || true
@@ -120,7 +120,7 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
 
       - name: Export iOS Xcode Project via Unity
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: |
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
@@ -149,7 +149,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-unity-lib-v4
+          key: sonicgt-unity-lib-v5
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
