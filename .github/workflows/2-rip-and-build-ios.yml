@@ -8,7 +8,7 @@ env:
 
 jobs:
   build-sonicgt-ipa:
-    runs-on: xcode-27
+    runs-on: macos-27
     steps:
       - name: Checkout Overlay Scripts
         uses: actions/checkout@v4
@@ -112,7 +112,7 @@ jobs:
       - name: Install Unity 2019.4.4f1 + iOS Support via Unity CLI
         run: |
           curl -fsSL https://unity.com | bash
-          export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+          export PATH="$HOME/.local/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"
           unity install 2019.4.4f1 --changeset 1f1dac67805b --module ios
 
       - name: Activate Personal Unity License
