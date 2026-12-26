@@ -6,15 +6,14 @@ on:
 jobs:
   get-alf:
     runs-on: ubuntu-latest
+    container:
+      image: unityci/editor:ubuntu-2019.4.40f1-base-1
     steps:
-      - uses: actions/checkout@v4
-      - uses: game-ci/unity-builder@v4
-        with:
-          targetPlatform: StandaloneLinux64
-          unityVersion: 2019.4.40f1
-          customImage: unityci/editor:ubuntu-2019.4.40f1-base-1
+      - name: Generate Manual Activation File
+        run: |
+          unity-editor -batchmode -nographics -createManualActivationFile -quit || true
+          ls -la
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: Unity2019_ALF
           path: "*.alf"
