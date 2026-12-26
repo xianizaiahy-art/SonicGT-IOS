@@ -5,6 +5,7 @@ on:
 
 env:
   APP_NAME: "SonicGT"
+  UNITY_VERSION: "2019.4.4f1"
 
 jobs:
   rip-and-export-xcode:
@@ -63,7 +64,7 @@ jobs:
           curl -f -L --data-urlencode "Path=$PWD/unity_proj" "${HOST}/Export/UnityProject"
           kill $RIPPER_PID || true
 
-      - name: Inject iOS Scripts & Clean PC Plugins
+      - name: Inject iOS Scripts, Init Git & Clean PC Plugins
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -printf "%h\n" | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
@@ -75,32 +76,46 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
 
-      - name: Export iOS Xcode Project via Unity (Live Logs)
-        timeout-minutes: 25
+          git -C "$PROJ_DIR" init -q
+          git -C "$PROJ_DIR" config user.email "ci@local"
+          git -C "$PROJ_DIR" config user.name "CI"
+          git -C "$PROJ_DIR" add .
+          git -C "$PROJ_DIR" commit -q -m "Init"
+
+      - name: Generate Personal .ulf License via Unity Hub
+        id: gen-lic
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
-          mkdir -p build_ios/iOS/SonicGT
-          touch unity_build.log
-          tail -F unity_build.log &
-          TAIL_PID=$!
+          curl -f -L -o unityhub.deb "https://unity3d.com"
+          dpkg-deb -x unityhub.deb unityhub_extracted
+          CLIENT=$(find unityhub_extracted -name "Unity.Licensing.Client" | head -n 1)
+          chmod +x "$CLIENT"
+          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 "$CLIENT" \
+            --activate-ulf \
+            --username "$UNITY_EMAIL" \
+            --password "$UNITY_PASSWORD"
+          ULF_CONTENT=$(cat ~/.local/share/unity3d/Unity/Unity_lic.ulf)
+          echo "::add-mask::$ULF_CONTENT"
+          {
+            echo "ULF<<EOF"
+            echo "$ULF_CONTENT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
-          docker run --rm \
-            -v "$PWD:/work" \
-            -w /work \
-            unityci/editor:ubuntu-2019.4.4f1-ios-1 \
-            xvfb-run --auto-servernum unity-editor -batchmode -quit \
-              -username "$UNITY_EMAIL" \
-              -password "$UNITY_PASSWORD" \
-              -projectPath "/work/${PROJ_DIR}" \
-              -buildTarget iOS \
-              -executeMethod iOSBuildPostProcessor.BuildiOS \
-              -logFile /work/unity_build.log || true
-
-          sleep 2
-          kill $TAIL_PID || true
-          test -f "build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
+      - name: Export iOS Xcode Project via Unity
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ steps.gen-lic.outputs.ULF }}
+        with:
+          projectPath: ${{ env.PROJ_DIR }}
+          targetPlatform: iOS
+          unityVersion: ${{ env.UNITY_VERSION }}
+          customImage: unityci/editor:ubuntu-2019.4.4f1-ios-1
+          versioning: None
+          buildsPath: build_ios
+          buildName: ${{ env.APP_NAME }}
 
       - name: Upload Xcode Project
         uses: actions/upload-artifact@v4
