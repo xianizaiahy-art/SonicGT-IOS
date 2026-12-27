@@ -181,18 +181,20 @@ jobs:
           path: build_ios/iOS/SonicGT
           key: sonicgt-xcode-proj-v2
 
-      - name: Compile Unsigned IPA (With iOS 27 Scene Fix & Custom Icon)
+      - name: Compile Unsigned IPA & Upload to Gofile
         working-directory: build_ios/iOS/SonicGT
         run: |
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Unity-iPhone.xcodeproj/project.pbxproj
           sed -i '' 's/-mno-thumb//g' Unity-iPhone.xcodeproj/project.pbxproj
 
-          if [ -f "$GITHUB_WORKSPACE/overlay/icon.png" ]; then
+          ICON_SRC=$(find "$GITHUB_WORKSPACE/overlay" -maxdepth 2 -iname "*icon*.png" | head -n 1)
+          if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
+            echo "Applying custom icon from: $ICON_SRC"
             ICON_DIR=$(find . -type d -name "AppIcon.appiconset" | head -n 1)
             for f in "$ICON_DIR"/*.png; do
               W=$(sips -g pixelWidth "$f" | awk '/pixelWidth:/{print $2}')
               H=$(sips -g pixelHeight "$f" | awk '/pixelHeight:/{print $2}')
-              sips -z "$H" "$W" "$GITHUB_WORKSPACE/overlay/icon.png" --out "$f" >/dev/null
+              sips -z "$H" "$W" "$ICON_SRC" --out "$f" >/dev/null
             done
           fi
 
@@ -273,8 +275,12 @@ jobs:
           cp -R "$APP_PATH" Payload/
           zip -r -y "SonicGT-iOS.ipa" Payload
 
-      - name: Upload Final iOS IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: SonicGT-iOS-IPA
-          path: build_ios/iOS/SonicGT/SonicGT-iOS.ipa
+          # Upload raw .ipa directly to Gofile and print the direct link in logs & step summary
+          SERVER=$(curl -s https://api.gofile.io/servers | python3 -c "import sys, json; print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          RES=$(curl -s -F "file=@SonicGT-iOS.ipa" "https://${SERVER}.gofile.io/contents/uploadfile")
+          DL_URL=$(echo "$RES" | python3 -c "import sys, json; print(json.load(sys.stdin)['data']['downloadPage'])")
+          echo "=========================================="
+          echo "GOFILE DIRECT DOWNLOAD PAGE: $DL_URL"
+          echo "=========================================="
+          echo "### SonicGT-iOS.ipa Direct Download" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download your raw \`.ipa\` (no extra zip wrapper) directly from Gofile: **$DL_URL**" >> "$GITHUB_STEP_SUMMARY"
