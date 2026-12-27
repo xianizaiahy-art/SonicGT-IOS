@@ -151,28 +151,25 @@ jobs:
 
           test -f "$PWD/build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
 
-      - name: Stop Background Unity Processes & Save Library Cache
-        if: always()
-        run: |
-          pkill -9 -f UnityShaderCompiler || true
-          pkill -9 -f Unity || true
-          sleep 2
-
-      - name: Save macOS Unity Library Cache
+      - name: Save Exported Xcode Project Cache
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-mac-lib-v2
+          path: build_ios/iOS/${{ env.APP_NAME }}
+          key: sonicgt-xcode-proj-v1
 
       - name: Compile Unsigned IPA
         working-directory: build_ios/iOS/${{ env.APP_NAME }}
         run: |
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Unity-iPhone.xcodeproj/project.pbxproj
+
           xcodebuild -project Unity-iPhone.xcodeproj \
             -scheme Unity-iPhone \
             -configuration Release \
             -sdk iphoneos \
             -arch arm64 \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            ENABLE_BITCODE=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
