@@ -172,6 +172,7 @@ jobs:
         working-directory: build_ios/iOS/${{ env.APP_NAME }}
         run: |
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Unity-iPhone.xcodeproj/project.pbxproj
+          sed -i '' 's/-mno-thumb//g' Unity-iPhone.xcodeproj/project.pbxproj
 
           xcodebuild -project Unity-iPhone.xcodeproj \
             -scheme Unity-iPhone \
