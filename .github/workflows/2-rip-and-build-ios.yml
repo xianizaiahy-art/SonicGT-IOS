@@ -19,7 +19,7 @@ jobs:
         id: cache-xcode
         uses: actions/cache/restore@v4
         with:
-          path: build_ios/iOS/${{ env.APP_NAME }}
+          path: build_ios/iOS/SonicGT
           key: sonicgt-xcode-proj-v1
 
       - name: Restore Ripped Unity Project Cache
@@ -165,16 +165,15 @@ jobs:
         if: steps.cache-xcode.outputs.cache-hit != 'true' && success()
         uses: actions/cache/save@v4
         with:
-          path: build_ios/iOS/${{ env.APP_NAME }}
+          path: build_ios/iOS/SonicGT
           key: sonicgt-xcode-proj-v1
 
       - name: Compile Unsigned IPA (With iOS 27 Scene Lifecycle Fix)
-        working-directory: build_ios/iOS/${{ env.APP_NAME }}
+        working-directory: build_ios/iOS/SonicGT
         run: |
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Unity-iPhone.xcodeproj/project.pbxproj
           sed -i '' 's/-mno-thumb//g' Unity-iPhone.xcodeproj/project.pbxproj
 
-          # Inject UIApplicationSceneManifest into Info.plist for iOS 27 compatibility
           python3 -c '
           import plistlib
           with open("Info.plist", "rb") as f:
@@ -194,7 +193,6 @@ jobs:
               plistlib.dump(plist, f)
           '
 
-          # Append UISceneDelegate bridge to MainApp/main.mm so Unity attaches its window to the iOS 27 UIWindowScene
           cat << 'EOF' >> MainApp/main.mm
           #import <UIKit/UIKit.h>
 
@@ -230,6 +228,7 @@ jobs:
             -derivedDataPath "$PWD/DerivedData" \
             IPHONEOS_DEPLOYMENT_TARGET=15.0 \
             ENABLE_BITCODE=NO \
+            OTHER_LDFLAGS="\$(inherited) -framework UIKit" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -238,10 +237,10 @@ jobs:
           mkdir -p Payload
           APP_PATH=$(find "$PWD/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" | head -n 1)
           cp -R "$APP_PATH" Payload/
-          zip -r -y "${APP_NAME}-iOS.ipa" Payload
+          zip -r -y "SonicGT-iOS.ipa" Payload
 
       - name: Upload Final iOS IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.APP_NAME }}-iOS-IPA
-          path: build_ios/iOS/${{ env.APP_NAME }}/${{ env.APP_NAME }}-iOS.ipa
+          name: SonicGT-iOS-IPA
+          path: build_ios/iOS/SonicGT/SonicGT-iOS.ipa
