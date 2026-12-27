@@ -109,24 +109,13 @@ jobs:
                       seen.add(low)
           '
 
-      - name: Install Unity 2019.4.4f1 + iOS Support (macOS .pkg)
-        run: |
-          python3 -c '
-          import urllib.request, json, subprocess
-          url = "https://unity.com"
-          data = json.loads(urllib.request.urlopen(url).read().decode())
-          rel = data["results"][0]
-          dl = rel["downloads"][0]
-          ed_url = dl["url"]
-          ios_url = next(m["url"] for m in dl["modules"] if m["id"] == "ios")
-          print("Editor:", ed_url)
-          print("iOS:", ios_url)
-          urllib.request.urlretrieve(ed_url, "Unity.pkg")
-          urllib.request.urlretrieve(ios_url, "Unity-iOS.pkg")
-          '
-          sudo installer -pkg Unity.pkg -target /
-          sudo installer -pkg Unity-iOS.pkg -target /
-          rm -f Unity.pkg Unity-iOS.pkg
+      - name: Setup Unity 2019.4.4f1 + iOS Module
+        uses: RageAgainstThePixel/unity-setup@v3
+        with:
+          unity-version: '2019.4.4f1 (1f1dac67805b)'
+          build-targets: 'iOS'
+          architecture: 'x86_64'
+          allow-security-alert: true
 
       - name: Activate Personal Unity License
         uses: RageAgainstThePixel/activate-unity-license@v3
@@ -141,7 +130,7 @@ jobs:
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i '' "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
-          "/Applications/Unity/Unity.app/Contents/MacOS/Unity" \
+          "$UNITY_EDITOR_PATH" \
             -batchmode -nographics -accept-apiupdate -quit \
             -overrideMaxTextureSize 512 \
             -overrideTextureCompression ASTC \
