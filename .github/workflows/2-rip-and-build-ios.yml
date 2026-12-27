@@ -124,7 +124,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-mac-lib-v1
+          key: sonicgt-mac-lib-v2
 
       - name: Setup Unity 2019.4.4f1 + iOS Module
         if: steps.cache-xcode.outputs.cache-hit != 'true'
@@ -181,7 +181,7 @@ jobs:
           path: build_ios/iOS/SonicGT
           key: sonicgt-xcode-proj-v2
 
-      - name: Compile Unsigned IPA & Upload to Gofile
+      - name: Compile Unsigned IPA (With iOS 27 Metal Render & Scene Fix)
         working-directory: build_ios/iOS/SonicGT
         run: |
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Unity-iPhone.xcodeproj/project.pbxproj
@@ -189,7 +189,6 @@ jobs:
 
           ICON_SRC=$(find "$GITHUB_WORKSPACE/overlay" -maxdepth 2 -iname "*icon*.png" | head -n 1)
           if [ -n "$ICON_SRC" ] && [ -f "$ICON_SRC" ]; then
-            echo "Applying custom icon from: $ICON_SRC"
             ICON_DIR=$(find . -type d -name "AppIcon.appiconset" | head -n 1)
             for f in "$ICON_DIR"/*.png; do
               W=$(sips -g pixelWidth "$f" | awk '/pixelWidth:/{print $2}')
@@ -225,32 +224,46 @@ jobs:
           @end
 
           @implementation UnitySceneDelegate
-          - (void)attachUnityWindowToScene:(UIWindowScene *)windowScene attempt:(int)attempt {
-              UIWindow *unityWin = nil;
-              for (UIWindow *w in [UIApplication sharedApplication].windows) {
-                  if (w != self.window && w.rootViewController != nil) {
-                      unityWin = w;
-                      break;
+          - (void)attachUnityRootVC:(UIWindowScene *)windowScene attempt:(int)attempt {
+              id appCtrl = [UIApplication sharedApplication].delegate;
+              UIViewController *rootVC = nil;
+              if ([appCtrl respondsToSelector:NSSelectorFromString(@"rootViewController")]) {
+                  rootVC = [appCtrl valueForKey:@"rootViewController"];
+              }
+              if (!rootVC) {
+                  for (UIWindow *w in [UIApplication sharedApplication].windows) {
+                      if (w != self.window && w.rootViewController != nil) {
+                          rootVC = w.rootViewController;
+                          break;
+                      }
                   }
               }
-              if (!unityWin && [UIApplication sharedApplication].windows.count > 0) {
-                  unityWin = [UIApplication sharedApplication].windows.firstObject;
-              }
-              if (unityWin) {
-                  unityWin.windowScene = windowScene;
-                  unityWin.frame = windowScene.coordinateSpace.bounds;
-                  self.window = unityWin;
-                  [unityWin makeKeyAndVisible];
-              } else if (attempt < 20) {
-                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                      [self attachUnityWindowToScene:windowScene attempt:attempt + 1];
+              if (rootVC) {
+                  if (!self.window) {
+                      self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
+                  }
+                  self.window.rootViewController = rootVC;
+                  [self.window makeKeyAndVisible];
+                  if ([appCtrl respondsToSelector:@selector(applicationDidBecomeActive:)]) {
+                      [appCtrl applicationDidBecomeActive:[UIApplication sharedApplication]];
+                  }
+              } else if (attempt < 30) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      [self attachUnityRootVC:windowScene attempt:attempt + 1];
                   });
               }
           }
 
           - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
               if ([scene isKindOfClass:[UIWindowScene class]]) {
-                  [self attachUnityWindowToScene:(UIWindowScene *)scene attempt:0];
+                  [self attachUnityRootVC:(UIWindowScene *)scene attempt:0];
+              }
+          }
+
+          - (void)sceneDidBecomeActive:(UIScene *)scene {
+              id appCtrl = [UIApplication sharedApplication].delegate;
+              if ([appCtrl respondsToSelector:@selector(applicationDidBecomeActive:)]) {
+                  [appCtrl applicationDidBecomeActive:[UIApplication sharedApplication]];
               }
           }
           @end
@@ -275,12 +288,12 @@ jobs:
           cp -R "$APP_PATH" Payload/
           zip -r -y "SonicGT-iOS.ipa" Payload
 
-          # Upload raw .ipa directly to Gofile and print the direct link in logs & step summary
-          SERVER=$(curl -s https://api.gofile.io/servers | python3 -c "import sys, json; print(json.load(sys.stdin)['data']['servers'][0]['name'])")
-          RES=$(curl -s -F "file=@SonicGT-iOS.ipa" "https://${SERVER}.gofile.io/contents/uploadfile")
-          DL_URL=$(echo "$RES" | python3 -c "import sys, json; print(json.load(sys.stdin)['data']['downloadPage'])")
-          echo "=========================================="
-          echo "GOFILE DIRECT DOWNLOAD PAGE: $DL_URL"
-          echo "=========================================="
-          echo "### SonicGT-iOS.ipa Direct Download" >> "$GITHUB_STEP_SUMMARY"
-          echo "Download your raw \`.ipa\` (no extra zip wrapper) directly from Gofile: **$DL_URL**" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload Final iOS IPA to Gofile
+        run: |
+          IPA_PATH="build_ios/iOS/SonicGT/SonicGT-iOS.ipa"
+          SERVER=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          RESP=$(curl -s -F "file=@${IPA_PATH}" "https://${SERVER}.gofile.io/contents/uploadfile")
+          LINK=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['downloadPage'])")
+          echo "### SonicGT-iOS.ipa Download Link" >> $GITHUB_STEP_SUMMARY
+          echo "**Download IPA:** ${LINK}" >> $GITHUB_STEP_SUMMARY
+          echo "GOFILE_LINK=${LINK}"
