@@ -20,7 +20,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build_ios/iOS/SonicGT
-          key: sonicgt-xcode-proj-v1
+          key: sonicgt-xcode-proj-v2
 
       - name: Restore Ripped Unity Project Cache
         if: steps.cache-xcode.outputs.cache-hit != 'true'
@@ -87,7 +87,7 @@ jobs:
           path: unity_proj
           key: sonicgt-ripped-${{ secrets.GAME_FILE_ID }}
 
-      - name: Inject iOS Scripts & Strip Slow Bloat
+      - name: Inject iOS Scripts & Keep Shaders Intact
         if: steps.cache-xcode.outputs.cache-hit != 'true'
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -exec dirname {} \; | head -n 1)
@@ -101,7 +101,6 @@ jobs:
 
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
-          rm -rf "$PROJ_DIR/Assets/Shader" "$PROJ_DIR/Assets/Cubemap"
           find "$PROJ_DIR/Assets" -iname "*LightingData*.asset" -delete || true
 
           python3 -c '
@@ -153,7 +152,7 @@ jobs:
 
           "$UNITY_EDITOR_PATH" \
             -batchmode -nographics -accept-apiupdate -quit \
-            -overrideMaxTextureSize 256 \
+            -overrideMaxTextureSize 512 \
             -projectPath "$PWD/${PROJ_DIR}" \
             -buildTarget iOS \
             -executeMethod iOSBuildPostProcessor.BuildiOS \
@@ -161,18 +160,41 @@ jobs:
 
           test -f "$PWD/build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
 
+      - name: Stop Background Unity Processes & Save Library Cache
+        if: steps.cache-xcode.outputs.cache-hit != 'true' && always()
+        run: |
+          pkill -9 -f UnityShaderCompiler || true
+          pkill -9 -f Unity || true
+          sleep 2
+
+      - name: Save macOS Unity Library Cache
+        if: steps.cache-xcode.outputs.cache-hit != 'true' && always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PROJ_DIR }}/Library
+          key: sonicgt-mac-lib-v2
+
       - name: Save Exported Xcode Project Cache
         if: steps.cache-xcode.outputs.cache-hit != 'true' && success()
         uses: actions/cache/save@v4
         with:
           path: build_ios/iOS/SonicGT
-          key: sonicgt-xcode-proj-v1
+          key: sonicgt-xcode-proj-v2
 
-      - name: Compile Unsigned IPA (With iOS 27 Scene Lifecycle Fix)
+      - name: Compile Unsigned IPA (With iOS 27 Scene Fix & Custom Icon)
         working-directory: build_ios/iOS/SonicGT
         run: |
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Unity-iPhone.xcodeproj/project.pbxproj
           sed -i '' 's/-mno-thumb//g' Unity-iPhone.xcodeproj/project.pbxproj
+
+          if [ -f "$GITHUB_WORKSPACE/overlay/icon.png" ]; then
+            ICON_DIR=$(find . -type d -name "AppIcon.appiconset" | head -n 1)
+            for f in "$ICON_DIR"/*.png; do
+              W=$(sips -g pixelWidth "$f" | awk '/pixelWidth:/{print $2}')
+              H=$(sips -g pixelHeight "$f" | awk '/pixelHeight:/{print $2}')
+              sips -z "$H" "$W" "$GITHUB_WORKSPACE/overlay/icon.png" --out "$f" >/dev/null
+            done
+          fi
 
           python3 -c '
           import plistlib
@@ -201,20 +223,32 @@ jobs:
           @end
 
           @implementation UnitySceneDelegate
+          - (void)attachUnityWindowToScene:(UIWindowScene *)windowScene attempt:(int)attempt {
+              UIWindow *unityWin = nil;
+              for (UIWindow *w in [UIApplication sharedApplication].windows) {
+                  if (w != self.window && w.rootViewController != nil) {
+                      unityWin = w;
+                      break;
+                  }
+              }
+              if (!unityWin && [UIApplication sharedApplication].windows.count > 0) {
+                  unityWin = [UIApplication sharedApplication].windows.firstObject;
+              }
+              if (unityWin) {
+                  unityWin.windowScene = windowScene;
+                  unityWin.frame = windowScene.coordinateSpace.bounds;
+                  self.window = unityWin;
+                  [unityWin makeKeyAndVisible];
+              } else if (attempt < 20) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                      [self attachUnityWindowToScene:windowScene attempt:attempt + 1];
+                  });
+              }
+          }
+
           - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
               if ([scene isKindOfClass:[UIWindowScene class]]) {
-                  UIWindowScene *windowScene = (UIWindowScene *)scene;
-                  dispatch_async(dispatch_get_main_queue(), ^{
-                      UIWindow *unityWin = [UIApplication sharedApplication].keyWindow;
-                      if (!unityWin && [UIApplication sharedApplication].windows.count > 0) {
-                          unityWin = [UIApplication sharedApplication].windows.firstObject;
-                      }
-                      if (unityWin) {
-                          unityWin.windowScene = windowScene;
-                          self.window = unityWin;
-                          [unityWin makeKeyAndVisible];
-                      }
-                  });
+                  [self attachUnityWindowToScene:(UIWindowScene *)scene attempt:0];
               }
           }
           @end
