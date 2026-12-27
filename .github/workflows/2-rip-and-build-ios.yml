@@ -111,9 +111,19 @@ jobs:
 
       - name: Install Unity 2019.4.4f1 + iOS Support (macOS .pkg)
         run: |
-          BASE="https://unity3d.com"
-          curl -f -L -o Unity.pkg "${BASE}/MacEditorInstaller/Unity-2019.4.4f1.pkg"
-          curl -f -L -o Unity-iOS.pkg "${BASE}/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-2019.4.4f1.pkg"
+          python3 -c '
+          import urllib.request, json, subprocess
+          url = "https://unity.com"
+          data = json.loads(urllib.request.urlopen(url).read().decode())
+          rel = data["results"][0]
+          dl = rel["downloads"][0]
+          ed_url = dl["url"]
+          ios_url = next(m["url"] for m in dl["modules"] if m["id"] == "ios")
+          print("Editor:", ed_url)
+          print("iOS:", ios_url)
+          urllib.request.urlretrieve(ed_url, "Unity.pkg")
+          urllib.request.urlretrieve(ios_url, "Unity-iOS.pkg")
+          '
           sudo installer -pkg Unity.pkg -target /
           sudo installer -pkg Unity-iOS.pkg -target /
           rm -f Unity.pkg Unity-iOS.pkg
