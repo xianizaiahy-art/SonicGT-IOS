@@ -111,6 +111,12 @@ jobs:
                       seen.add(low)
           '
 
+      - name: Restore macOS Unity Library Cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PROJ_DIR }}/Library
+          key: sonicgt-mac-lib-v1
+
       - name: Setup Unity 2019.4.4f1 + iOS Module
         uses: RageAgainstThePixel/unity-setup@v3
         with:
@@ -127,21 +133,34 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
 
       - name: Export iOS Xcode Project via Unity
-        timeout-minutes: 30
+        timeout-minutes: 180
         run: |
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
           sed -i '' "s|/work/build_ios/iOS/SonicGT|$PWD/build_ios/iOS/SonicGT|g" "$PROJ_DIR/Assets/Editor/iOSBuildPostProcessor.cs"
 
           "$UNITY_EDITOR_PATH" \
             -batchmode -nographics -accept-apiupdate -quit \
-            -overrideMaxTextureSize 512 \
-            -overrideTextureCompression ASTC \
+            -overrideMaxTextureSize 256 \
             -projectPath "$PWD/${PROJ_DIR}" \
             -buildTarget iOS \
             -executeMethod iOSBuildPostProcessor.BuildiOS \
             -logFile -
 
           test -f "$PWD/build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
+
+      - name: Stop Background Unity Processes & Save Library Cache
+        if: always()
+        run: |
+          pkill -9 -f UnityShaderCompiler || true
+          pkill -9 -f Unity || true
+          sleep 2
+
+      - name: Save macOS Unity Library Cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PROJ_DIR }}/Library
+          key: sonicgt-mac-lib-v1
 
       - name: Compile Unsigned IPA
         working-directory: build_ios/iOS/${{ env.APP_NAME }}
