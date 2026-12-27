@@ -79,7 +79,7 @@ jobs:
           path: unity_proj
           key: sonicgt-ripped-${{ secrets.GAME_FILE_ID }}
 
-      - name: Inject iOS Scripts & Strip Slow Bloat
+      - name: Inject iOS Scripts & Speed-Optimize Assets
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -exec dirname {} \; | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
@@ -94,6 +94,8 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
           rm -rf "$PROJ_DIR/Assets/Shader" "$PROJ_DIR/Assets/Cubemap"
           find "$PROJ_DIR/Assets" -iname "*LightingData*.asset" -delete || true
+
+          find "$PROJ_DIR/Assets" -name "*.meta" -exec sed -i '' 's/generateMipMaps: 1/generateMipMaps: 0/g' {} +
 
           python3 -c '
           import os
@@ -115,7 +117,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-mac-lib-v1
+          key: sonicgt-mac-lib-v2
 
       - name: Setup Unity 2019.4.4f1 + iOS Module
         uses: RageAgainstThePixel/unity-setup@v3
@@ -140,7 +142,8 @@ jobs:
 
           "$UNITY_EDITOR_PATH" \
             -batchmode -nographics -accept-apiupdate -quit \
-            -overrideMaxTextureSize 256 \
+            -overrideMaxTextureSize 1024 \
+            -overrideTextureCompression Uncompressed \
             -projectPath "$PWD/${PROJ_DIR}" \
             -buildTarget iOS \
             -executeMethod iOSBuildPostProcessor.BuildiOS \
@@ -160,7 +163,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-mac-lib-v1
+          key: sonicgt-mac-lib-v2
 
       - name: Compile Unsigned IPA
         working-directory: build_ios/iOS/${{ env.APP_NAME }}
