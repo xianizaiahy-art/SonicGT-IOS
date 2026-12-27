@@ -15,15 +15,7 @@ jobs:
         with:
           path: overlay
 
-      - name: Restore Exported Xcode Project Cache
-        id: cache-xcode
-        uses: actions/cache/restore@v4
-        with:
-          path: build_ios/iOS/SonicGT
-          key: sonicgt-xcode-proj-v2
-
       - name: Restore Ripped Unity Project Cache
-        if: steps.cache-xcode.outputs.cache-hit != 'true'
         id: cache-ripped
         uses: actions/cache/restore@v4
         with:
@@ -31,7 +23,7 @@ jobs:
           key: sonicgt-ripped-${{ secrets.GAME_FILE_ID }}
 
       - name: Restore Sonic GT Zip Cache
-        if: steps.cache-xcode.outputs.cache-hit != 'true' && steps.cache-ripped.outputs.cache-hit != 'true'
+        if: steps.cache-ripped.outputs.cache-hit != 'true'
         id: cache-game
         uses: actions/cache/restore@v4
         with:
@@ -39,21 +31,21 @@ jobs:
           key: sonicgt-zip-${{ secrets.GAME_FILE_ID }}
 
       - name: Download & Save Sonic GT Zip Cache
-        if: steps.cache-xcode.outputs.cache-hit != 'true' && steps.cache-ripped.outputs.cache-hit != 'true' && steps.cache-game.outputs.cache-hit != 'true'
+        if: steps.cache-ripped.outputs.cache-hit != 'true' && steps.cache-game.outputs.cache-hit != 'true'
         run: |
           pip3 install -q gdown
           mkdir -p pc_game
           gdown "${{ secrets.GAME_FILE_ID }}" -O pc_game/sonicgt.zip
 
       - name: Save Zip Cache Immediately
-        if: steps.cache-xcode.outputs.cache-hit != 'true' && steps.cache-ripped.outputs.cache-hit != 'true' && steps.cache-game.outputs.cache-hit != 'true'
+        if: steps.cache-ripped.outputs.cache-hit != 'true' && steps.cache-game.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: pc_game/sonicgt.zip
           key: sonicgt-zip-${{ secrets.GAME_FILE_ID }}
 
       - name: Extract Sonic GT & Run AssetRipper (macOS ARM64)
-        if: steps.cache-xcode.outputs.cache-hit != 'true' && steps.cache-ripped.outputs.cache-hit != 'true'
+        if: steps.cache-ripped.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -81,14 +73,13 @@ jobs:
           kill $RIPPER_PID || true
 
       - name: Save Ripped Unity Project Cache
-        if: steps.cache-xcode.outputs.cache-hit != 'true' && steps.cache-ripped.outputs.cache-hit != 'true'
+        if: steps.cache-ripped.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: unity_proj
           key: sonicgt-ripped-${{ secrets.GAME_FILE_ID }}
 
-      - name: Inject iOS Scripts & Keep Shaders Intact
-        if: steps.cache-xcode.outputs.cache-hit != 'true'
+      - name: Inject iOS Scripts, Disable Stripping & Fix IL2CPP RemoveAll Crash
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -exec dirname {} \; | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
@@ -102,6 +93,40 @@ jobs:
           find "$PROJ_DIR/Assets" -iname "*XInput*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*Discord*.dll" -delete || true
           find "$PROJ_DIR/Assets" -iname "*LightingData*.asset" -delete || true
+
+          if [ -f "$PROJ_DIR/ProjectSettings/ProjectSettings.asset" ]; then
+            sed -i '' 's/stripEngineCode: 1/stripEngineCode: 0/g' "$PROJ_DIR/ProjectSettings/ProjectSettings.asset"
+            sed -i '' 's/managedStrippingLevel: [0-9]*/managedStrippingLevel: 0/g' "$PROJ_DIR/ProjectSettings/ProjectSettings.asset"
+          fi
+
+          python3 -c '
+          import os, re
+
+          pattern = re.compile(r"([A-Za-z0-9_\.\[\]\(\)]+)\.RemoveAll\(\s*([A-Za-z0-9_]+)\s*=>\s*([^;]+?)\s*\)\s*;")
+
+          for root, dirs, files in os.walk("'"$PROJ_DIR"'/Assets"):
+              for fn in files:
+                  if not fn.endswith(".cs"):
+                      continue
+                  path = os.path.join(root, fn)
+                  with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                      src = f.read()
+                  if ".RemoveAll(" not in src:
+                      continue
+
+                  def repl(m):
+                      lst = m.group(1)
+                      var = m.group(2)
+                      cond = m.group(3)
+                      cond_replaced = re.sub(r"\b" + re.escape(var) + r"\b", f"{lst}[_i]", cond)
+                      return f"for (int _i = {lst}.Count - 1; _i >= 0; _i--) {{ if ({cond_replaced}) {lst}.RemoveAt(_i); }}"
+
+                  new_src, count = pattern.subn(repl, src)
+                  if count > 0:
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write(new_src)
+                      print(f"Patched {count} RemoveAll call(s) in {path}")
+          '
 
           python3 -c '
           import os
@@ -120,14 +145,12 @@ jobs:
           '
 
       - name: Restore macOS Unity Library Cache
-        if: steps.cache-xcode.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
           key: sonicgt-mac-lib-v2
 
       - name: Setup Unity 2019.4.4f1 + iOS Module
-        if: steps.cache-xcode.outputs.cache-hit != 'true'
         uses: RageAgainstThePixel/unity-setup@v3
         with:
           version-file: ${{ env.PROJ_DIR }}/ProjectSettings/ProjectVersion.txt
@@ -136,7 +159,6 @@ jobs:
           allow-security-alert: true
 
       - name: Activate Personal Unity License
-        if: steps.cache-xcode.outputs.cache-hit != 'true'
         uses: RageAgainstThePixel/activate-unity-license@v3
         with:
           license: 'personal'
@@ -144,7 +166,6 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
 
       - name: Export iOS Xcode Project via Unity
-        if: steps.cache-xcode.outputs.cache-hit != 'true'
         timeout-minutes: 180
         run: |
           mkdir -p "$PWD/build_ios/iOS/SonicGT"
@@ -161,25 +182,25 @@ jobs:
           test -f "$PWD/build_ios/iOS/SonicGT/Unity-iPhone.xcodeproj/project.pbxproj"
 
       - name: Stop Background Unity Processes & Save Library Cache
-        if: steps.cache-xcode.outputs.cache-hit != 'true' && always()
+        if: always()
         run: |
           pkill -9 -f UnityShaderCompiler || true
           pkill -9 -f Unity || true
           sleep 2
 
       - name: Save macOS Unity Library Cache
-        if: steps.cache-xcode.outputs.cache-hit != 'true' && always()
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: ${{ env.PROJ_DIR }}/Library
-          key: sonicgt-mac-lib-v2
+          key: sonicgt-mac-lib-v3
 
       - name: Save Exported Xcode Project Cache
-        if: steps.cache-xcode.outputs.cache-hit != 'true' && success()
+        if: success()
         uses: actions/cache/save@v4
         with:
           path: build_ios/iOS/SonicGT
-          key: sonicgt-xcode-proj-v2
+          key: sonicgt-xcode-proj-v3
 
       - name: Compile Unsigned IPA (With iOS 27 Metal Render & Scene Fix)
         working-directory: build_ios/iOS/SonicGT
@@ -218,6 +239,8 @@ jobs:
 
           cat << 'EOF' >> MainApp/main.mm
           #import <UIKit/UIKit.h>
+          #import <objc/runtime.h>
+          #import <objc/message.h>
 
           @interface UnitySceneDelegate : UIResponder <UIWindowSceneDelegate>
           @property (strong, nonatomic) UIWindow *window;
