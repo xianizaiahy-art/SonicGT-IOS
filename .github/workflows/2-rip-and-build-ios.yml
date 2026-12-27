@@ -168,11 +168,59 @@ jobs:
           path: build_ios/iOS/${{ env.APP_NAME }}
           key: sonicgt-xcode-proj-v1
 
-      - name: Compile Unsigned IPA
+      - name: Compile Unsigned IPA (With iOS 27 Scene Lifecycle Fix)
         working-directory: build_ios/iOS/${{ env.APP_NAME }}
         run: |
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Unity-iPhone.xcodeproj/project.pbxproj
           sed -i '' 's/-mno-thumb//g' Unity-iPhone.xcodeproj/project.pbxproj
+
+          # Inject UIApplicationSceneManifest into Info.plist for iOS 27 compatibility
+          python3 -c '
+          import plistlib
+          with open("Info.plist", "rb") as f:
+              plist = plistlib.load(f)
+          plist["UIApplicationSceneManifest"] = {
+              "UIApplicationSupportsMultipleScenes": False,
+              "UISceneConfigurations": {
+                  "UIWindowSceneSessionRoleApplication": [
+                      {
+                          "UISceneConfigurationName": "Default Configuration",
+                          "UISceneDelegateClassName": "UnitySceneDelegate"
+                      }
+                  ]
+              }
+          }
+          with open("Info.plist", "wb") as f:
+              plistlib.dump(plist, f)
+          '
+
+          # Append UISceneDelegate bridge to MainApp/main.mm so Unity attaches its window to the iOS 27 UIWindowScene
+          cat << 'EOF' >> MainApp/main.mm
+          #import <UIKit/UIKit.h>
+
+          @interface UnitySceneDelegate : UIResponder <UIWindowSceneDelegate>
+          @property (strong, nonatomic) UIWindow *window;
+          @end
+
+          @implementation UnitySceneDelegate
+          - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
+              if ([scene isKindOfClass:[UIWindowScene class]]) {
+                  UIWindowScene *windowScene = (UIWindowScene *)scene;
+                  dispatch_async(dispatch_get_main_queue(), ^{
+                      UIWindow *unityWin = [UIApplication sharedApplication].keyWindow;
+                      if (!unityWin && [UIApplication sharedApplication].windows.count > 0) {
+                          unityWin = [UIApplication sharedApplication].windows.firstObject;
+                      }
+                      if (unityWin) {
+                          unityWin.windowScene = windowScene;
+                          self.window = unityWin;
+                          [unityWin makeKeyAndVisible];
+                      }
+                  });
+              }
+          }
+          @end
+          EOF
 
           xcodebuild -project Unity-iPhone.xcodeproj \
             -scheme Unity-iPhone \
