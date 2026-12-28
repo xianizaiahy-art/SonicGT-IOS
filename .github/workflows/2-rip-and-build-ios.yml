@@ -1,4 +1,4 @@
-name: 2 - Rip & Build Sonic GT iOS IPA (All-in-One macOS)
+name: 2 - Rip & Build Sonic GT iOS IPA (v8 Ultimate)
 
 on:
   workflow_dispatch:
@@ -79,7 +79,7 @@ jobs:
           path: unity_proj
           key: sonicgt-ripped-${{ secrets.GAME_FILE_ID }}
 
-      - name: Inject iOS Scripts, Disable Stripping & Fix IL2CPP RemoveAll Crash
+      - name: Inject iOS Scripts, Disable Stripping & Patch C# Compatibility
         run: |
           PROJ_DIR=$(find unity_proj -maxdepth 3 -name "Assets" -exec dirname {} \; | head -n 1)
           echo "PROJ_DIR=$PROJ_DIR" >> $GITHUB_ENV
@@ -102,7 +102,8 @@ jobs:
           python3 -c '
           import os, re
 
-          pattern = re.compile(r"([A-Za-z0-9_\.\[\]\(\)]+)\.RemoveAll\(\s*([A-Za-z0-9_]+)\s*=>\s*([^;]+?)\s*\)\s*;")
+          remove_pat = re.compile(r"([A-Za-z0-9_\.\[\]\(\)]+)\.RemoveAll\(\s*([A-Za-z0-9_]+)\s*=>\s*([^;]+?)\s*\)\s*;")
+          res_pat = re.compile(r"\bScreen\.SetResolution\s*\([^;]+\)\s*;")
 
           for root, dirs, files in os.walk("'"$PROJ_DIR"'/Assets"):
               for fn in files:
@@ -111,21 +112,20 @@ jobs:
                   path = os.path.join(root, fn)
                   with open(path, "r", encoding="utf-8", errors="ignore") as f:
                       src = f.read()
-                  if ".RemoveAll(" not in src:
-                      continue
 
+                  orig = src
                   def repl(m):
-                      lst = m.group(1)
-                      var = m.group(2)
-                      cond = m.group(3)
+                      lst, var, cond = m.group(1), m.group(2), m.group(3)
                       cond_replaced = re.sub(r"\b" + re.escape(var) + r"\b", f"{lst}[_i]", cond)
                       return f"for (int _i = {lst}.Count - 1; _i >= 0; _i--) {{ if ({cond_replaced}) {lst}.RemoveAt(_i); }}"
 
-                  new_src, count = pattern.subn(repl, src)
-                  if count > 0:
+                  src = remove_pat.sub(repl, src)
+                  src = res_pat.sub("/* Screen.SetResolution neutralized for iOS */", src)
+
+                  if src != orig:
                       with open(path, "w", encoding="utf-8") as f:
-                          f.write(new_src)
-                      print(f"Patched {count} RemoveAll call(s) in {path}")
+                          f.write(src)
+                      print(f"Patched {path}")
           '
 
           python3 -c '
@@ -143,7 +143,6 @@ jobs:
                   else:
                       seen.add(low)
           '
-
       - name: Restore macOS Unity Library Cache
         uses: actions/cache/restore@v4
         with:
@@ -202,7 +201,7 @@ jobs:
           path: build_ios/iOS/SonicGT
           key: sonicgt-xcode-proj-v3
 
-      - name: Compile Unsigned IPA (With iOS 27 Metal Render & Scene Fix)
+      - name: Compile, Ad-Hoc Sign Inside-Out & Package IPA
         working-directory: build_ios/iOS/SonicGT
         run: |
           sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' Unity-iPhone.xcodeproj/project.pbxproj
@@ -222,6 +221,8 @@ jobs:
           import plistlib
           with open("Info.plist", "rb") as f:
               plist = plistlib.load(f)
+          plist["UIFileSharingEnabled"] = True
+          plist["LSSupportsOpeningDocumentsInPlace"] = True
           plist["UIApplicationSceneManifest"] = {
               "UIApplicationSupportsMultipleScenes": False,
               "UISceneConfigurations": {
@@ -239,8 +240,20 @@ jobs:
 
           cat << 'EOF' >> MainApp/main.mm
           #import <UIKit/UIKit.h>
-          #import <objc/runtime.h>
-          #import <objc/message.h>
+          #import <stdio.h>
+
+          __attribute__((constructor))
+          static void setupBootLog(void) {
+              NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+              if (paths.count > 0) {
+                  NSString *logPath = [paths[0] stringByAppendingPathComponent:@"unity_boot.log"];
+                  freopen([logPath UTF8String], "a+", stdout);
+                  freopen([logPath UTF8String], "a+", stderr);
+                  setvbuf(stdout, NULL, _IONBF, 0);
+                  setvbuf(stderr, NULL, _IONBF, 0);
+                  NSLog(@"[SonicGT] Boot log initialized");
+              }
+          }
 
           @interface UnitySceneDelegate : UIResponder <UIWindowSceneDelegate>
           @property (strong, nonatomic) UIWindow *window;
@@ -309,13 +322,21 @@ jobs:
           mkdir -p Payload
           APP_PATH=$(find "$PWD/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -name "*.app" | head -n 1)
           cp -R "$APP_PATH" Payload/
+
+          find Payload/*.app -type f \( -name "*.dylib" -o -perm +111 \) -exec codesign --force --sign - {} \; 2>/dev/null || true
+          find Payload/*.app/Frameworks -maxdepth 1 -name "*.framework" -exec codesign --force --sign - {} \; 2>/dev/null || true
+          codesign --force --sign - Payload/*.app
+
           zip -r -y "SonicGT-iOS.ipa" Payload
 
       - name: Upload Final iOS IPA to Gofile
         run: |
           IPA_PATH="build_ios/iOS/SonicGT/SonicGT-iOS.ipa"
-          SERVER=$(curl -s https://api.gofile.io/servers | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['servers'][0]['name'])")
-          RESP=$(curl -s -F "file=@${IPA_PATH}" "https://${SERVER}.gofile.io/contents/uploadfile")
+          HOST_API="api.gofile.io"
+          SRV_URL="https://${HOST_API}/servers"
+          SERVER=$(curl -s "$SRV_URL" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['servers'][0]['name'])")
+          UP_URL="https://${SERVER}.gofile.io/contents/uploadfile"
+          RESP=$(curl -s -F "file=@${IPA_PATH}" "$UP_URL")
           LINK=$(echo "$RESP" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['downloadPage'])")
           echo "### SonicGT-iOS.ipa Download Link" >> $GITHUB_STEP_SUMMARY
           echo "**Download IPA:** ${LINK}" >> $GITHUB_STEP_SUMMARY
